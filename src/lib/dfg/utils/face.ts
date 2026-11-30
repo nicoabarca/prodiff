@@ -141,10 +141,26 @@ export function transitionsById(graph: ResponseDfg): Map<string, AttributeBlock>
 /** Under this many milliseconds `formatDuration` rounds a wait to 0s. */
 const SUB_SECOND_MS = 500;
 
-/** A duration as a face prints it. One too short to round to a second prints in ms. */
+/** The units a face rounds a long duration to, largest first, in milliseconds. */
+const FACE_UNITS = [
+  ["d", 86_400_000],
+  ["h", 3_600_000],
+  ["m", 60_000]
+] as const;
+
+/**
+ * A duration as a face prints it. Ten or more of its largest unit print as
+ * that unit alone, rounded ("33d", "12h"); less prints two units ("1d 23h").
+ * One too short to round to a second prints in ms.
+ */
 export function durationLabel(ms: number): string {
-  if (ms <= 0 || ms >= SUB_SECOND_MS) return formatDuration(ms);
-  return `${Math.max(1, Math.round(ms))}ms`;
+  if (ms > 0 && ms < SUB_SECOND_MS) return `${Math.max(1, Math.round(ms))}ms`;
+  for (const [unit, size] of FACE_UNITS) {
+    const value = Math.abs(ms) / size;
+    if (value >= 10) return `${ms < 0 ? "-" : ""}${Math.round(value)}${unit}`;
+    if (value >= 1) break;
+  }
+  return formatDuration(ms);
 }
 
 /**

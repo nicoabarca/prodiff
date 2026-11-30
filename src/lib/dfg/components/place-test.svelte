@@ -75,8 +75,12 @@
   /** The category a two-by-two compares the share of, drawn as one bar per Group. */
   const hit = $derived(hitCategory(finding));
 
-  /** What the attribute measures at this place, for the ones whose name does not say. */
+  /**
+   * What the attribute measures at this place, for the ones whose name does
+   * not say. Listed under its attribute, the panel says it once above them.
+   */
   const caption = $derived.by(() => {
+    if (named === "place") return null;
     const label = finding.place.label;
     if (finding.value !== null) {
       return `Share of each group's cases at ${label} that ever had ${finding.value} there. A case with several values counts under each.`;

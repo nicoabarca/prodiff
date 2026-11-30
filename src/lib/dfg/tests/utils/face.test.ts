@@ -114,6 +114,25 @@ describe("edgeWait", () => {
     ).toEqual(["0s", "5s"]);
   });
 
+  it("rounds ten or more of the largest unit to that unit alone", () => {
+    const day = 86_400_000;
+    const hour = 3_600_000;
+    expect(
+      edgeWait(
+        wait({ a: mean(32 * day + 16 * hour), b: mean(day + 23 * hour) }),
+        groups,
+        "mean"
+      ).map((line) => line.value)
+    ).toEqual(["33d", "1d 23h"]);
+    expect(
+      edgeWait(
+        wait({ a: mean(12 * hour + 40 * 60_000), b: mean(45 * 60_000 + 30_000) }),
+        groups,
+        "mean"
+      ).map((line) => line.value)
+    ).toEqual(["13h", "46m"]);
+  });
+
   it("prints the statistic asked for", () => {
     const skewed: Summary = { ...mean(60_000), median: 2_000 };
     expect(edgeWait(wait({ b: skewed }), groups, "median").map((line) => line.value)).toEqual([

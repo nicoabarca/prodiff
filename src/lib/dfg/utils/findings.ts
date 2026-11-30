@@ -312,6 +312,24 @@ export function nodeDifferences(findings: Finding[]): Map<number, NodeDifference
   return out;
 }
 
+/**
+ * What an attribute measures at every place it is tested, for the ones whose
+ * name does not say: a categorical attribute tested per value, Edge Frequency
+ * and Repetitions. `null` for any other.
+ */
+export function attributeCaption(attribute: string, perValue: boolean): string | null {
+  if (perValue) {
+    return "Share of each group's cases at the activity that ever had the value there. A case with several values counts under each.";
+  }
+  if (attribute === EDGE_FREQUENCY) {
+    return "Of each group's cases that reach an edge's first activity, the share that go straight on to its second. A case that passes the first activity several times can take several ways out, so the ways out can add up to more than 100%.";
+  }
+  if (attribute === REPETITIONS) {
+    return "Share of the cases that reach the activity and run it more than once.";
+  }
+  return null;
+}
+
 export interface AttributeTests {
   attribute: string;
   places: Finding[];

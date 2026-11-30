@@ -20,6 +20,7 @@
   import { paintedAttribute, shownEdgeLabel, type Built } from "$lib/dfg/utils/display";
   import {
     activityDifferences,
+    attributeCaption,
     byAttribute,
     placeKey,
     rank,
@@ -273,6 +274,15 @@
             {/if}
           </Collapsible.Trigger>
           <Collapsible.Content>
+            {@const caption = attributeCaption(
+              row.attribute,
+              row.places.some((finding) => finding.value !== null)
+            )}
+            {#if caption}
+              <p class="text-muted-foreground border-border border-t px-6 py-2 text-[0.625rem]">
+                {caption}
+              </p>
+            {/if}
             {#each places as finding (finding.key)}
               <PlaceTest
                 {finding}

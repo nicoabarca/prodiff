@@ -144,7 +144,7 @@ function elkGraph(
       "elk.spacing.edgeEdge": "20",
       "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
       "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
-      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      "elk.layered.considerModelOrder.strategy": "NONE",
       "elk.layered.cycleBreaking.strategy": "GREEDY",
       "elk.edgeLabels.placement": "CENTER",
       "elk.spacing.edgeLabel": "4"

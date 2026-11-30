@@ -5,6 +5,7 @@ import type { Simplified } from "$lib/dfg/utils/simplify";
 import { TRANSITION_TIME } from "$lib/analysis/attributes";
 import { EDGE_FREQUENCY, REPETITIONS } from "$lib/dfg/types";
 import {
+  attributeCaption,
   activityDifferences,
   byAttribute,
   builtInVerdict,
@@ -466,5 +467,18 @@ describe("placeTestLine", () => {
 
   it("prints the p and the effect size, nothing else", () => {
     expect(line("chi2")).toBe("Chi-square · p = 0.020 · Cramér's V 0.30");
+  });
+});
+
+describe("attributeCaption", () => {
+  it("explains the attributes whose name does not say what they measure", () => {
+    expect(attributeCaption(EDGE_FREQUENCY, false)).toContain("go straight on");
+    expect(attributeCaption(REPETITIONS, false)).toContain("more than once");
+    expect(attributeCaption("Resource", true)).toContain("ever had the value");
+  });
+
+  it("says nothing for an attribute its name explains", () => {
+    expect(attributeCaption(TRANSITION_TIME, false)).toBeNull();
+    expect(attributeCaption("Cost", false)).toBeNull();
   });
 });
