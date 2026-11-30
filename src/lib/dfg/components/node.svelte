@@ -85,7 +85,7 @@
     <Tooltip.Root>
       <Tooltip.Trigger class="min-w-0 text-center">
         <span
-          class="line-clamp-2 text-[0.6875rem] leading-tight font-medium"
+          class="line-clamp-2 text-[0.9375rem] leading-tight font-medium"
           style="color:var(--{accent})"
         >
           {data.label}
@@ -98,7 +98,7 @@
       </Tooltip.Content>
     </Tooltip.Root>
 
-    <div class="flex w-full items-center justify-center gap-2 text-[0.625rem] font-medium">
+    <div class="flex w-full items-center justify-center gap-2 text-[0.8125rem] font-medium">
       {#each data.groups as group (group.id)}
         {#if data.counts[group.id]}
           <span style="color:var(--{group.color})">{data.counts[group.id]}</span>
@@ -109,7 +109,7 @@
     {#if Object.keys(data.split).length > 0}
       <div class="flex w-full flex-col gap-0.5">
         <div
-          class="flex justify-between font-mono text-[0.5625rem] leading-none font-medium tabular-nums"
+          class="flex justify-between font-mono text-[0.625rem] leading-none font-medium tabular-nums"
         >
           {#each data.groups as group (group.id)}
             <span style="color:var(--{group.color})">

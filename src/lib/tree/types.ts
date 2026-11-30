@@ -16,8 +16,12 @@ export const defaultTreeSettings: TreeSettings = {
   attributesChosen: false
 };
 
-/** What a cold build and a freshly seeded picker both open on. */
+/**
+ * What a cold build and a freshly seeded picker both open on: the fewest
+ * Variants holding `DEFAULT_COVERAGE` of the cases, at most `DEFAULT_MAX_VARIANTS`.
+ */
 export const DEFAULT_COVERAGE = 0.8;
+export const DEFAULT_MAX_VARIANTS = 10;
 
 /**
  * What the node face shows under the activity name. `share` is a Group's cases
@@ -71,6 +75,12 @@ export type EffectBand = "negligible" | "small" | "moderate" | "large";
  * ran, leaves the list; size never files a passing test away.
  */
 export type Standing = "finding" | "weak" | "untested";
+
+/**
+ * What the detail panel shows: a node, or the edge into `childId` from its
+ * parent. A tree node has one parent, so its child names the edge.
+ */
+export type TreeSelection = { kind: "node"; id: number } | { kind: "edge"; childId: number };
 
 export interface Visible {
   ids: Set<number>;

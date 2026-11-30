@@ -9,8 +9,9 @@
     type ViewportAnchorState
   } from "$lib/tree/components/viewport-anchor.svelte";
   import { figureAttributes, nodeFigure } from "$lib/tree/utils/figure";
-  import { EDGE_LABEL_STYLE, toFlow } from "$lib/tree/utils/flow";
+  import { EDGE_LABEL_STYLE, toFlow, type TreeEdgeData } from "$lib/tree/utils/flow";
   import { diffKeys } from "$lib/tree/utils/diff";
+  import { loadNodeFonts } from "$lib/tree/utils/node-size";
   import type { Point } from "$lib/tree/utils/layout";
   import { comparedGroups } from "$lib/groups/state/comparison.svelte";
   import { selected, selectedVariants, shownVariant, view } from "$lib/tree/state/tree.svelte";
@@ -66,18 +67,25 @@
     view.collapsed = next;
   }
 
-  const flow = $derived(
-    toFlow(tree, visible, {
+  // Node sizes are measured in the node's fonts. A canvas never asks for a
+  // font, so they are loaded here and the layout runs again once they are in.
+  let fontsLoaded = $state(false);
+  loadNodeFonts().then(() => (fontsLoaded = true));
+
+  const flow = $derived.by(() => {
+    void fontsLoaded;
+    return toFlow(tree, visible, {
       groups: flowGroups,
       figure: nodeFigure(view, attributes),
       statistic: view.statistic,
       focus: view.focus,
       edgeLabels: view.edgeLabels,
       edgeWidth: view.edgeWidth,
-      selected: selected.id,
-      onToggleCollapse: toggleCollapse
-    })
-  );
+      selected: selected.at,
+      onToggleCollapse: toggleCollapse,
+      onSelectEdge: (childId) => (selected.at = { kind: "edge", childId })
+    });
+  });
 
   const LIT_EDGE_STYLE =
     "stroke:var(--color-indigo-500);filter:drop-shadow(0 0 0.25rem rgb(99 102 241 / 0.9)) drop-shadow(0 0 0.75rem rgb(99 102 241 / 0.5))";
@@ -239,10 +247,15 @@
     onlyRenderVisibleElements={!exporting}
     onnodeclick={({ node }) => {
       if (node.data.ghost) return;
-      selected.id = node.data.nodeId as number;
+      selected.at = { kind: "node", id: node.data.nodeId as number };
+    }}
+    onedgeclick={({ edge }) => {
+      if (edge.class === "tree-edge-exit") return;
+      const data = edge.data as TreeEdgeData | undefined;
+      if (data?.clickable) data.onSelect();
     }}
     onpaneclick={() => {
-      if (deselectOnPaneClick) selected.id = null;
+      if (deselectOnPaneClick) selected.at = null;
     }}
   >
     <ViewportAnchor {anchor} {pane} />
