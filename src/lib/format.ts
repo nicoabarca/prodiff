@@ -36,11 +36,18 @@ export function formatDecimal(value: number, digits = 2): string {
   });
 }
 
+/**
+ * Units a duration is written in, largest first, as singular and plural label
+ * and size in seconds. A month is 30 days and a year 365, so 12 months and 5
+ * days make a year.
+ */
 const DURATION_UNITS = [
-  ["d", 86_400],
-  ["h", 3_600],
-  ["m", 60],
-  ["s", 1]
+  ["yr", "yrs", 31_536_000],
+  ["mth", "mths", 2_592_000],
+  ["d", "d", 86_400],
+  ["h", "h", 3_600],
+  ["m", "m", 60],
+  ["s", "s", 1]
 ] as const;
 
 /** A duration in milliseconds as its two largest non-zero units. */
@@ -59,7 +66,7 @@ export function formatDurationFine(millis: number): string {
   return `${seconds === 0 ? 0 : seconds}s`;
 }
 
-/** Every non-zero unit of a duration ("1d 2h 30m 15s"). */
+/** Every unit of a duration from its largest non-zero one ("1yr 2mths 0d 2h 30m 15s"). */
 export function formatDurationParts(millis: number): string {
   return durationParts(millis, DURATION_UNITS.length);
 }
@@ -67,10 +74,10 @@ export function formatDurationParts(millis: number): string {
 function durationParts(millis: number, limit: number): string {
   let remaining = Math.round(Math.abs(millis) / 1000);
   const parts: string[] = [];
-  for (const [label, size] of DURATION_UNITS) {
+  for (const [one, many, size] of DURATION_UNITS) {
     const value = Math.floor(remaining / size);
     remaining -= value * size;
-    if (value > 0 || parts.length > 0) parts.push(`${value}${label}`);
+    if (value > 0 || parts.length > 0) parts.push(`${value}${value === 1 ? one : many}`);
     if (parts.length === limit) break;
   }
   if (parts.length === 0) return "0s";
