@@ -216,7 +216,7 @@ test("log bars are labelled by their own edges", () => {
   } satisfies DurationShape;
   expect(logBars(shape, ["a", "b"])).toEqual([
     { label: "0s–1s", counts: { a: 7, b: 2 } },
-    { label: "1s–1m 0s", counts: { a: 3, b: 8 } },
-    { label: "1m 0s–1h 0m", counts: { a: 1, b: 0 } }
+    { label: "1s–1m", counts: { a: 3, b: 8 } },
+    { label: "1m–1h", counts: { a: 1, b: 0 } }
   ]);
 });

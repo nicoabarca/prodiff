@@ -128,7 +128,7 @@ describe("nodeFigures", () => {
     });
     const duration = { kind: "number" as const, name: ACTIVITY_DURATION };
     expect(nodeFigures(counts, node, duration, "median", caseCounts, groups)).toEqual({
-      a: "1m 0s",
+      a: "1m",
       b: null
     });
     expect(

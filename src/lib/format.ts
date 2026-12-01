@@ -50,7 +50,7 @@ const DURATION_UNITS = [
   ["s", "s", 1]
 ] as const;
 
-/** A duration in milliseconds as its two largest non-zero units. */
+/** A duration in milliseconds as its largest unit and the next one, unless that is zero ("2d 3h", "1yr"). */
 export function formatDuration(millis: number | null): string {
   if (millis === null) return "—";
   return durationParts(millis, 2);
@@ -66,7 +66,7 @@ export function formatDurationFine(millis: number): string {
   return `${seconds === 0 ? 0 : seconds}s`;
 }
 
-/** Every unit of a duration from its largest non-zero one ("1yr 2mths 0d 2h 30m 15s"). */
+/** Every unit of a duration from its largest non-zero one, trailing zero units dropped ("1yr 2mths 0d 2h"). */
 export function formatDurationParts(millis: number): string {
   return durationParts(millis, DURATION_UNITS.length);
 }
@@ -80,6 +80,7 @@ function durationParts(millis: number, limit: number): string {
     if (value > 0 || parts.length > 0) parts.push(`${value}${value === 1 ? one : many}`);
     if (parts.length === limit) break;
   }
+  while (parts.length > 1 && parts.at(-1)!.startsWith("0")) parts.pop();
   if (parts.length === 0) return "0s";
   return `${millis < 0 ? "-" : ""}${parts.join(" ")}`;
 }
