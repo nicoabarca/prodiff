@@ -23,6 +23,17 @@ test("a duration reads as its two largest units", () => {
   expect(formatDuration(2 * 86_400_000 + 3 * 3_600_000 + 4 * 60_000)).toBe("2d 3h");
 });
 
+test("a long duration reads in months and years", () => {
+  const day = 86_400_000;
+  expect(formatDuration(30 * day)).toBe("1mth");
+  expect(formatDuration(45 * day)).toBe("1mth 15d");
+  expect(formatDuration(90 * day)).toBe("3mths");
+  expect(formatDuration(365 * day)).toBe("1yr");
+  expect(formatDuration(364 * day)).toBe("12mths 4d");
+  expect(formatDuration((2 * 365 + 60) * day)).toBe("2yrs 2mths");
+  expect(formatDurationParts(400 * day + 3_600_000)).toBe("1yr 1mth 5d 1h");
+});
+
 test("a fine duration keeps tenths of a second under a minute", () => {
   expect(formatDurationFine(0)).toBe("0s");
   expect(formatDurationFine(340)).toBe("0.3s");
@@ -33,7 +44,7 @@ test("a fine duration keeps tenths of a second under a minute", () => {
 
 test("a negative duration keeps its sign and its magnitude", () => {
   expect(formatDuration(-2_156_100)).toBe("-35m 56s");
-  expect(formatDuration(-59_900)).toBe("-1m 0s");
+  expect(formatDuration(-59_900)).toBe("-1m");
   expect(formatDuration(-400)).toBe("0s");
   expect(formatDurationParts(-3_661_000)).toBe("-1h 1m 1s");
 });

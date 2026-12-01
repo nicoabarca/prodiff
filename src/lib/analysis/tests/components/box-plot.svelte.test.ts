@@ -79,7 +79,7 @@ function triggers(): string[] {
 test("labels only the Group with outliers, and prints no sentence", () => {
   render({ a: tailed, b: tidy });
   expect(target.textContent).not.toContain("not plotted");
-  expect(triggers()).toEqual(["+12 · 3d 0h"]);
+  expect(triggers()).toEqual(["+12 · 3d"]);
 });
 
 test("still says when every value is the same", () => {
