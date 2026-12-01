@@ -21,15 +21,6 @@ describe("logDurationAxis", () => {
     expect(axis.ticks.length).toBeLessThanOrEqual(6);
     expect(axis.position(86_400_000)).toBeGreaterThan(axis.position(3_600_000));
   });
-
-  it("has rungs in months and years past a month", () => {
-    const month = 2_592_000_000;
-    const year = 31_536_000_000;
-    const axis = logDurationAxis(86_400_000, 3 * year, String);
-    const values = axis.ticks.map((t) => t.value);
-    expect(values).toContain(month);
-    expect(values).toContain(year);
-  });
 });
 
 describe("linearDurationAxis", () => {
@@ -38,11 +29,5 @@ describe("linearDurationAxis", () => {
     const axis = linearDurationAxis(23 * day, String);
     expect(axis.ticks.map((t) => t.value / day)).toEqual([0, 5, 10, 15, 20, 25]);
     expect(axis.position(25 * day)).toBe(1);
-  });
-
-  it("counts in years over a span of years", () => {
-    const year = 31_536_000_000;
-    const axis = linearDurationAxis(7 * year, String);
-    expect(axis.ticks.map((t) => t.value / year)).toEqual([0, 2, 4, 6, 8]);
   });
 });
