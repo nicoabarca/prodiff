@@ -5,7 +5,7 @@
 //! two-by-two per value.
 
 use crate::analysis::{Acc, AttributeBlock, Test};
-use statrs::stats_tests::{fishers_exact, Alternative};
+use statrs::function::factorial::ln_binomial;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Deref;
 
@@ -83,10 +83,32 @@ fn settle(test: &mut Test, table: [[i64; 2]; 2]) -> Option<Method> {
     if cochran_holds(&expected(&table)) {
         return Some(Method::Chi2);
     }
-    let [[a, b], [c, d]] = table;
-    let cells = [a as u64, c as u64, b as u64, d as u64];
-    test.p_value = fishers_exact(&cells, Alternative::TwoSided).ok()?;
+    test.p_value = fishers_exact(table)?;
     Some(Method::Fisher)
+}
+
+/// Fisher's two-sided exact p-value of a two-by-two, as scipy computes it: the
+/// probability, with every margin fixed, of each table no likelier than the
+/// one observed. `None` for a negative cell.
+fn fishers_exact(table: [[i64; 2]; 2]) -> Option<f64> {
+    let [[a, b], [c, d]] = table;
+    if [a, b, c, d].iter().any(|cell| *cell < 0) {
+        return None;
+    }
+    let (a, b, c, d) = (a as u64, b as u64, c as u64, d as u64);
+    let (row, other, column) = (a + b, c + d, a + c);
+    let total = ln_binomial(row + other, column);
+    let ln_p = |k: u64| ln_binomial(row, k) + ln_binomial(other, column - k) - total;
+    let observed = ln_p(a);
+    // Relative tolerance on the observed probability, scipy's, so a table tied
+    // with it in exact arithmetic is not lost to rounding.
+    let bound = observed + (1.0 + 1e-7_f64).ln();
+    let p: f64 = (column.saturating_sub(other)..=column.min(row))
+        .map(ln_p)
+        .filter(|ln| *ln <= bound)
+        .map(f64::exp)
+        .sum();
+    Some(p.min(1.0))
 }
 
 /// A numeric attribute, one value per case.
@@ -195,6 +217,23 @@ mod tests {
         let large = two_by_two(&ids(), &by_group(1, 8), &by_group(1000, 1000), LABELS);
         assert_eq!(large.method, Some(Method::Fisher));
         assert!((large.test.as_ref().unwrap().p_value - 0.0386).abs() < 1e-3);
+    }
+
+    #[test]
+    fn fishers_exact_matches_scipy_with_an_empty_first_cell() {
+        let cases = [
+            ([[0, 5], [30, 100]], 0.586_366_352_975_253_1),
+            ([[0, 1], [1, 50]], 1.0),
+            ([[3, 0], [2, 400]], 9.099_338_387_105_874e-7),
+            ([[1, 5], [1, 100]], 0.109_504_496_561_453),
+        ];
+        for (table, expected) in cases {
+            let p = fishers_exact(table).unwrap();
+            assert!(
+                (p - expected).abs() <= 1e-9 * expected.max(1.0),
+                "{table:?}: {p}"
+            );
+        }
     }
 
     #[test]

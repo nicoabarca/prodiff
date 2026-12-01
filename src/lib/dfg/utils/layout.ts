@@ -14,7 +14,7 @@ import type { Size } from "$lib/dfg/utils/labels";
 import type { Simplified } from "$lib/dfg/utils/simplify";
 
 export const NODE_WIDTH = 180;
-export const NODE_HEIGHT = 76;
+export const NODE_HEIGHT = 96;
 export const TERMINAL_SIZE = 36;
 
 /** `labels` holds the centre of each edge label ELK placed, keyed by edge. */
@@ -140,11 +140,11 @@ function elkGraph(
       "elk.edgeRouting": "SPLINES",
       "elk.layered.spacing.nodeNodeBetweenLayers": "80",
       "elk.spacing.nodeNode": "90",
-      "elk.spacing.edgeNode": "30",
-      "elk.spacing.edgeEdge": "20",
+      "elk.spacing.edgeNode": "20",
+      "elk.spacing.edgeEdge": "12",
       "elk.layered.crossingMinimization.strategy": "LAYER_SWEEP",
       "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF",
-      "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
+      "elk.layered.considerModelOrder.strategy": "NONE",
       "elk.layered.cycleBreaking.strategy": "GREEDY",
       "elk.edgeLabels.placement": "CENTER",
       "elk.spacing.edgeLabel": "4"

@@ -21,7 +21,8 @@
     duration = false,
     load,
     alternatives,
-    title
+    title,
+    headline = true
   }: {
     summaries: Record<string, Summary | null>;
     compare?: boolean;
@@ -29,6 +30,7 @@
     load?: OutlierLoad;
     alternatives?: BoxAlternatives;
     title?: string;
+    headline?: boolean;
   } = $props();
 
   const expansion = $derived(load && title ? { load, alternatives, title } : {});
@@ -167,7 +169,7 @@
 
 {#if isNumeric && boxGroups.length > 0}
   <div class="flex flex-col gap-2">
-    {#if delta}
+    {#if headline && delta}
       <p class="text-[0.6875rem]">
         {#if delta.same}
           Same median in every group.
@@ -175,7 +177,9 @@
           <span class="font-semibold">{delta.leader}</span>
           {delta.word} by {delta.amount} at the median
           {#if delta.percent !== null}
-            <span class="text-muted-foreground">· {Math.abs(delta.percent).toFixed(0)}%</span>
+            <span class="text-muted-foreground">
+              · {Math.abs(delta.percent).toFixed(0)}% {delta.word}
+            </span>
           {/if}
         {/if}
       </p>
