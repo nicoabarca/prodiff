@@ -52,15 +52,15 @@ describe("edgeWaits", () => {
       test: null
     };
     expect(edgeWaits(node({ transitionTime }), groups, "mean")).toEqual([
-      { id: "a", color: "group-2", value: "1m" },
-      { id: "b", color: "group-6", value: "1h" }
+      { id: "a", color: "group-2", value: "1m 0s" },
+      { id: "b", color: "group-6", value: "1h 0m" }
     ]);
   });
 
   it("leaves out a Group with no wait here", () => {
     const transitionTime = { summaries: { b: numerical(60_000, 1) }, test: null };
     expect(edgeWaits(node({ transitionTime }), groups, "mean")).toEqual([
-      { id: "b", color: "group-6", value: "1m" }
+      { id: "b", color: "group-6", value: "1m 0s" }
     ]);
   });
 

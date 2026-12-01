@@ -36,21 +36,14 @@ export function formatDecimal(value: number, digits = 2): string {
   });
 }
 
-/**
- * Units a duration is written in, largest first, as singular and plural label
- * and size in seconds. A month is 30 days and a year 365, so 12 months and 5
- * days make a year.
- */
 const DURATION_UNITS = [
-  ["yr", "yrs", 31_536_000],
-  ["mth", "mths", 2_592_000],
-  ["d", "d", 86_400],
-  ["h", "h", 3_600],
-  ["m", "m", 60],
-  ["s", "s", 1]
+  ["d", 86_400],
+  ["h", 3_600],
+  ["m", 60],
+  ["s", 1]
 ] as const;
 
-/** A duration in milliseconds as its largest unit and the next one, unless that is zero ("2d 3h", "1yr"). */
+/** A duration in milliseconds as its two largest non-zero units. */
 export function formatDuration(millis: number | null): string {
   if (millis === null) return "—";
   return durationParts(millis, 2);
@@ -66,7 +59,7 @@ export function formatDurationFine(millis: number): string {
   return `${seconds === 0 ? 0 : seconds}s`;
 }
 
-/** Every unit of a duration from its largest non-zero one, trailing zero units dropped ("1yr 2mths 0d 2h"). */
+/** Every non-zero unit of a duration ("1d 2h 30m 15s"). */
 export function formatDurationParts(millis: number): string {
   return durationParts(millis, DURATION_UNITS.length);
 }
@@ -74,13 +67,12 @@ export function formatDurationParts(millis: number): string {
 function durationParts(millis: number, limit: number): string {
   let remaining = Math.round(Math.abs(millis) / 1000);
   const parts: string[] = [];
-  for (const [one, many, size] of DURATION_UNITS) {
+  for (const [label, size] of DURATION_UNITS) {
     const value = Math.floor(remaining / size);
     remaining -= value * size;
-    if (value > 0 || parts.length > 0) parts.push(`${value}${value === 1 ? one : many}`);
+    if (value > 0 || parts.length > 0) parts.push(`${value}${label}`);
     if (parts.length === limit) break;
   }
-  while (parts.length > 1 && parts.at(-1)!.startsWith("0")) parts.pop();
   if (parts.length === 0) return "0s";
   return `${millis < 0 ? "-" : ""}${parts.join(" ")}`;
 }
