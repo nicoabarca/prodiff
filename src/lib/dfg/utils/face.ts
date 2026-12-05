@@ -21,6 +21,9 @@ export const EDGE_WIDTH_MAX = 8;
 /** How thick every edge is drawn under a uniform width, in SVG user units. */
 export const EDGE_WIDTH_UNIFORM = 2;
 
+/** How thick every edge is drawn under Waiting time, wide enough for its shade to read, in SVG user units. */
+export const EDGE_WIDTH_WAIT = 3;
+
 /**
  * One entry per Group, in the order they are compared, so each can be printed
  * in its own colour. `null` where that Group never reached here.
@@ -214,6 +217,46 @@ export function edgeShare(
       { id: group.id, color: group.color, value: `${((followed / reached) * 100).toFixed(1)}%` }
     ];
   });
+}
+
+/**
+ * An edge's wait in `statistic` across `groups`, each Group's figure weighted
+ * by how many waits it measured, in milliseconds. `null` where no Group
+ * measured one.
+ */
+export function pooledWait(
+  wait: AttributeBlock | undefined,
+  groups: FaceGroup[],
+  statistic: Statistic
+): number | null {
+  if (!wait) return null;
+  let total = 0;
+  let n = 0;
+  for (const group of groups) {
+    const summary = wait.summaries[group.id];
+    if (summary?.type !== "numerical" || summary.n === 0) continue;
+    total += summary[statistic] * summary.n;
+    n += summary.n;
+  }
+  return n === 0 ? null : total / n;
+}
+
+/**
+ * How dark an edge is drawn under Waiting time, from 0 for no wait to 1 for
+ * `longest`, in proportion to its wait: one twice as long is twice as dark.
+ */
+export function waitDarkness(value: number, longest: number): number {
+  if (longest <= 0 || value <= 0) return 0;
+  return Math.min(1, value / longest);
+}
+
+/**
+ * The grey an edge is stroked in under Waiting time, from a light grey at 0 to
+ * the foreground at 1, as a CSS colour. Reads in either theme.
+ */
+export function waitStroke(darkness: number): string {
+  const percent = Math.round(darkness * 100);
+  return `color-mix(in oklab, var(--foreground) ${percent}%, color-mix(in oklab, var(--muted-foreground) 45%, var(--background)))`;
 }
 
 /** The lines an edge prints beside it under `label`. Empty draws no label. */

@@ -11,7 +11,9 @@ import {
   edgeWait,
   faceCounts,
   groupSplit,
-  perCase
+  perCase,
+  pooledWait,
+  waitDarkness
 } from "$lib/dfg/utils/face";
 
 describe("faceCounts", () => {
@@ -282,5 +284,36 @@ describe("edgeBlocks", () => {
 
   it("keeps every test for null", () => {
     expect(edgeBlocks(findings, null).get("2->3")).toHaveLength(2);
+  });
+});
+
+describe("pooledWait", () => {
+  const numerical = (mean: number, n: number) =>
+    ({ type: "numerical", n, mean, median: mean }) as unknown as Summary;
+  const groups = [
+    { id: "a", name: "A", color: "group-a" },
+    { id: "b", name: "B", color: "group-b" }
+  ];
+
+  it("weights each Group's figure by the waits it measured", () => {
+    const wait = { summaries: { a: numerical(100, 1), b: numerical(400, 3) } } as never;
+    expect(pooledWait(wait, groups, "mean")).toBe(325);
+  });
+
+  it("is null where no Group measured a wait", () => {
+    expect(pooledWait(undefined, groups, "mean")).toBeNull();
+    expect(pooledWait({ summaries: {} } as never, groups, "mean")).toBeNull();
+  });
+});
+
+describe("waitDarkness", () => {
+  it("runs from 0 for no wait to 1 for the longest", () => {
+    expect(waitDarkness(0, 1000)).toBe(0);
+    expect(waitDarkness(1000, 1000)).toBe(1);
+  });
+
+  it("darkens in proportion to the wait", () => {
+    expect(waitDarkness(250, 1000)).toBe(0.25);
+    expect(waitDarkness(500, 1000)).toBe(0.5);
   });
 });
