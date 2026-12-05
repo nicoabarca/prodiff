@@ -70,6 +70,16 @@
         {formatNumber(a.events)} events
       </span>
     </div>
+  {:else if !pair && a}
+    <div class="bg-sidebar flex flex-wrap items-center gap-x-4 gap-y-2.5 border-b px-4.5 py-3">
+      <span class="text-muted-foreground text-[0.625rem] font-bold tracking-widest uppercase">
+        Size
+      </span>
+      <span class="text-xs">
+        <GroupName group={groups[0]} /> holds <strong>{formatNumber(a.cases)}</strong> cases and
+        <strong>{formatNumber(a.events)}</strong> events
+      </span>
+    </div>
   {/if}
 
   <div class="bg-card pt-2.5 pb-1">
