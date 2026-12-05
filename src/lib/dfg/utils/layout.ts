@@ -125,6 +125,58 @@ function selfLoopLabel(corner: Point, id: number, direction: Direction, size: Si
   return { x: corner.x + width + reach + size.width / 2, y: corner.y + height / 2 };
 }
 
+/**
+ * Ranks the nodes so the busiest flow runs forward, by Eades, Lin and Smyth's
+ * greedy heuristic weighted by each edge's count: sinks go last, sources
+ * first, and otherwise the node whose outgoing weight most exceeds its
+ * incoming weight is placed next. An edge from a later node to an earlier one
+ * is a back edge.
+ */
+export function forwardOrder(graph: Simplified, measure: Measure): Map<number, number> {
+  const out = new Map<number, Map<number, number>>();
+  const into = new Map<number, Map<number, number>>();
+  for (const node of graph.nodes) {
+    out.set(node.id, new Map());
+    into.set(node.id, new Map());
+  }
+  for (const edge of graph.edges) {
+    if (edge.source === edge.target) continue;
+    const weight = unionCount(edge.counts, measure);
+    out.get(edge.source)?.set(edge.target, weight);
+    into.get(edge.target)?.set(edge.source, weight);
+  }
+  const sum = (edges: Map<number, number>) => {
+    let total = 0;
+    for (const weight of edges.values()) total += weight;
+    return total;
+  };
+  const remove = (id: number) => {
+    for (const target of out.get(id)!.keys()) into.get(target)!.delete(id);
+    for (const source of into.get(id)!.keys()) out.get(source)!.delete(id);
+    out.delete(id);
+    into.delete(id);
+  };
+
+  const head: number[] = [];
+  const tail: number[] = [];
+  while (out.size > 0) {
+    const ids = [...out.keys()].sort((a, b) => a - b);
+    const sink = ids.find((id) => out.get(id)!.size === 0);
+    if (sink !== undefined) {
+      tail.unshift(sink);
+      remove(sink);
+      continue;
+    }
+    const lead = (id: number) => sum(out.get(id)!) - sum(into.get(id)!);
+    const next =
+      ids.find((id) => into.get(id)!.size === 0) ??
+      ids.reduce((best, id) => (lead(id) > lead(best) ? id : best));
+    head.push(next);
+    remove(next);
+  }
+  return new Map([...head, ...tail].map((id, rank) => [id, rank]));
+}
+
 function elkGraph(
   graph: Simplified,
   direction: Direction,
@@ -132,6 +184,9 @@ function elkGraph(
   labels: Map<string, Size>
 ): ElkNode {
   const routed = graph.edges.filter((edge) => edge.source !== edge.target);
+  const rank = forwardOrder(graph, measure);
+  const backward = (edge: { source: number; target: number }) =>
+    rank.get(edge.source)! > rank.get(edge.target)!;
   return {
     id: "root",
     layoutOptions: {
@@ -165,14 +220,19 @@ function elkGraph(
     edges: routed.map((edge) => {
       const id = edgeKey(edge.source, edge.target);
       const size = labels.get(id);
+      // A back edge reaches ELK reversed, so the graph it lays out is acyclic
+      // and its layers follow `forwardOrder`; `placementFromElk` turns the
+      // route back around.
+      const [from, to] = backward(edge) ? [edge.target, edge.source] : [edge.source, edge.target];
+      const weight = String(Math.round(unionCount(edge.counts, measure)));
       return {
         id,
-        sources: [String(edge.source)],
-        targets: [String(edge.target)],
+        sources: [String(from)],
+        targets: [String(to)],
         // ELK leaves a label with no text unplaced at the origin; the text
         // itself is never read, only the box.
         labels: size ? [{ id: `${id}:label`, text: "wait", ...size }] : [],
-        layoutOptions: { "elk.priority": String(Math.round(unionCount(edge.counts, measure))) }
+        layoutOptions: { "elk.priority": weight, "elk.layered.priority.straightness": weight }
       };
     })
   };
@@ -192,7 +252,8 @@ function placementFromElk(
       const section = edge.sections?.[0];
       if (!section) return [];
       const points = [section.startPoint, ...(section.bendPoints ?? []), section.endPoint];
-      return [[edge.id, points] as [string, Point[]]];
+      const reversed = !edge.id.startsWith(`${edge.sources[0]}->`);
+      return [[edge.id, reversed ? points.reverse() : points] as [string, Point[]]];
     })
   );
   const labels = new Map(

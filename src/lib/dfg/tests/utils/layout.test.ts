@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { END_ID, START_ID, type Rect } from "$lib/dfg/types";
 import { nearest, prepareRoute } from "$lib/dfg/utils/arrow";
 import { edgeId, fold } from "$lib/dfg/utils/fold";
-import { layout, straightRoute } from "$lib/dfg/utils/layout";
+import { forwardOrder, layout, straightRoute } from "$lib/dfg/utils/layout";
 import type { Simplified } from "$lib/dfg/utils/simplify";
 
 const source: Rect = { x: 10, y: 20, width: 150, height: 58 };
@@ -68,5 +68,39 @@ describe("layout labels", () => {
       const on = nearest(prepareRoute(placed.routes.get(key)!), centre);
       expect(Math.hypot(on.x - centre.x, on.y - centre.y)).toBeLessThan(size.width);
     }
+  });
+});
+
+describe("forwardOrder", () => {
+  // Open, Assign and Work run in that order in most cases; a few cases go back
+  // from Work to Assign, and a few start somewhere else.
+  const [open, assign, work, solve] = [2, 3, 4, 5];
+  const folded = fold([
+    { activities: [open, assign, work, solve], cases: { a: 90 } },
+    { activities: [open, assign, work, assign, work, solve], cases: { a: 5 } },
+    { activities: [work, solve, open, assign, work, solve], cases: { a: 2 } },
+    { activities: [solve], cases: { a: 1 } }
+  ]);
+  const graph = {
+    nodes: [...folded.nodes.keys()].map((id) => ({ id })),
+    edges: folded.edges
+  } as unknown as Simplified;
+
+  it("keeps the busiest flow running forward through the loops", () => {
+    const rank = forwardOrder(graph, "cases");
+    const order = [...rank.keys()].sort((x, y) => rank.get(x)! - rank.get(y)!);
+
+    expect(order).toEqual([START_ID, open, assign, work, solve, END_ID]);
+  });
+
+  it("draws a back edge from its own source to its own target", async () => {
+    const placed = await layout(graph, "TB", "cases", new Map());
+    const route = placed.routes.get(edgeId(work, assign))!;
+    const below = placed.nodes.get(work)!;
+    const above = placed.nodes.get(assign)!;
+
+    expect(above.y).toBeLessThan(below.y);
+    expect(route[0].y).toBeCloseTo(below.y, 0);
+    expect(route.at(-1)!.y).toBeGreaterThan(above.y);
   });
 });
