@@ -174,13 +174,17 @@
 
 {#snippet waitGlyph()}
   <span class="flex h-7.5 items-stretch gap-1.75">
-    {#each [0, 0.35, 0.7, 1] as darkness (darkness)}
-      <span class="w-0.75" style="background:{waitStroke(darkness)}"></span>
+    {#each [0.25, 0.5, 0.75, 1] as darkness (darkness)}
+      <span
+        style="width:{(view.edgeWidth === 'scaled' ? darkness * 0.375 : 0.1875).toFixed(
+          4
+        )}rem;background:{waitStroke(darkness)}"
+      ></span>
     {/each}
   </span>
 {/snippet}
 {#snippet waitTitle()}
-  Darker = longer {stat.toLowerCase()} wait
+  {view.edgeWidth === "scaled" ? "Darker, thicker" : "Darker"} = longer {stat.toLowerCase()} wait
 {/snippet}
 
 {#snippet heatGlyph()}
@@ -263,11 +267,7 @@
           {@render row(edgeGlyph, edgeLabelTitle, comparing ? `${edgeSub}, per group` : edgeSub)}
         {/if}
         {#if edgeLabel === "waiting"}
-          {@render row(
-            waitGlyph,
-            waitTitle,
-            "In proportion to the longest wait on the graph. Every line is one width"
-          )}
+          {@render row(waitGlyph, waitTitle, "In proportion to the longest wait on the graph")}
         {:else if view.edgeWidth === "scaled"}
           {@render row(widthGlyph, widthTitle, `Thicker lines carry more ${view.measure}`)}
         {/if}

@@ -21,9 +21,6 @@ export const EDGE_WIDTH_MAX = 8;
 /** How thick every edge is drawn under a uniform width, in SVG user units. */
 export const EDGE_WIDTH_UNIFORM = 2;
 
-/** How thick every edge is drawn under Waiting time, wide enough for its shade to read, in SVG user units. */
-export const EDGE_WIDTH_WAIT = 3;
-
 /**
  * One entry per Group, in the order they are compared, so each can be printed
  * in its own colour. `null` where that Group never reached here.

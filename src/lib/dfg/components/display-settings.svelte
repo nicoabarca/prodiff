@@ -254,20 +254,15 @@
             onchange={(value) => (view.measure = value)}
           />
         </div>
-        <div class={cn("flex flex-col gap-1.5", edgeLabel === "waiting" && "opacity-45")}>
+        <div class="flex flex-col gap-1.5">
           <span class="text-xs font-medium">Width</span>
           <Segmented
             label="Edge width"
-            value={edgeLabel === "waiting" ? "uniform" : view.edgeWidth}
+            value={view.edgeWidth}
             options={[
               {
                 value: "scaled" as const,
-                label: "By count",
-                disabled: edgeLabel === "waiting",
-                title:
-                  edgeLabel === "waiting"
-                    ? "Under Waiting time edges are shaded by their wait, not thickened."
-                    : undefined
+                label: edgeLabel === "waiting" ? "By wait" : "By count"
               },
               { value: "uniform" as const, label: "Uniform" }
             ]}
@@ -277,7 +272,7 @@
       </div>
       <span class="text-muted-foreground text-[0.625rem]">
         {edgeLabel === "waiting"
-          ? "Count splits the bar. Edges darken with their waiting time."
+          ? "Count splits the bar. Edges darken and thicken with their waiting time."
           : "Count splits the bar and thickens edges."}
       </span>
     </div>

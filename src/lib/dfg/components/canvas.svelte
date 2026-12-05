@@ -21,8 +21,9 @@
   import {
     busiest,
     busiestPerCase,
+    EDGE_WIDTH_MAX,
+    EDGE_WIDTH_MIN,
     EDGE_WIDTH_UNIFORM,
-    EDGE_WIDTH_WAIT,
     edgeBlocks,
     edgeLines,
     edgeStroke,
@@ -330,19 +331,19 @@
       ];
     });
 
-    // Under Waiting time an edge is shaded by its wait, against the longest of
-    // every edge across every Group, so both split panels share one scale.
+    // Under Waiting time an edge is shaded and thickened by its wait, against
+    // the longest of every edge across every Group, so both split panels share
+    // one scale. `null` where no wait was measured.
     const waitOf = (edge: { source: number; target: number }, of: FaceGroup[]) =>
       pooledWait(waits.get(edgeKey(edge.source, edge.target)), of, view.statistic);
     const longestWait =
       edgeLabel === "waiting"
         ? simplified.edges.reduce((top, edge) => Math.max(top, waitOf(edge, groups) ?? 0), 0)
         : 0;
-    const strokeOf = (edge: (typeof simplified.edges)[number], key: string) => {
-      const stroke = edgeStroke(edge.counts, measured.get(key) ?? [], groups);
-      if (stroke !== null || edgeLabel !== "waiting") return stroke;
+    const darknessOf = (edge: { source: number; target: number }) => {
+      if (edgeLabel !== "waiting") return null;
       const wait = waitOf(edge, shown);
-      return wait === null ? null : waitStroke(waitDarkness(wait, longestWait));
+      return wait === null ? null : waitDarkness(wait, longestWait);
     };
 
     const visible = new Set(nodes.map((node) => Number(node.id)));
@@ -362,7 +363,8 @@
           edge,
           key,
           lines: linesOf(edge, shown),
-          stroke: strokeOf(edge, key),
+          stroke: edgeStroke(edge.counts, measured.get(key) ?? [], groups),
+          darkness: darknessOf(edge),
           route: prepareRoute(points)
         };
       });
@@ -387,12 +389,13 @@
       focus === null
         ? busiest(simplified.edges, view.measure)
         : busiestPerCase(simplified.edges, caseCounts, view.measure);
-    const edges: Edge[] = drawn.map(({ edge, key, lines, stroke, route }) => {
+    const edges: Edge[] = drawn.map(({ edge, key, lines, stroke: tested, darkness, route }) => {
+      const stroke = tested ?? (darkness === null ? null : waitStroke(darkness));
       const width =
-        edgeLabel === "waiting"
-          ? EDGE_WIDTH_WAIT
-          : view.edgeWidth === "uniform"
-            ? EDGE_WIDTH_UNIFORM
+        view.edgeWidth === "uniform"
+          ? EDGE_WIDTH_UNIFORM
+          : edgeLabel === "waiting"
+            ? EDGE_WIDTH_MIN + (darkness ?? 0) * (EDGE_WIDTH_MAX - EDGE_WIDTH_MIN)
             : edgeWidth(facing(edge.counts), busiestEdge, view.measure);
       const shape = arrow(route, boxes.get(edge.target) ?? null, width);
       const clickable = edgeInspectable(edge.source, edge.target);
