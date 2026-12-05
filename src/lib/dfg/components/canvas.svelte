@@ -21,6 +21,8 @@
   import {
     busiest,
     busiestPerCase,
+    EDGE_WIDTH_MAX,
+    EDGE_WIDTH_MIN,
     EDGE_WIDTH_UNIFORM,
     edgeBlocks,
     edgeLines,
@@ -29,8 +31,11 @@
     faceCounts,
     membership,
     perCase,
+    pooledWait,
     groupSplit,
-    transitionsById
+    transitionsById,
+    waitDarkness,
+    waitStroke
   } from "$lib/dfg/utils/face";
   import { builtAttributes, paintedAttribute, shownEdgeLabel } from "$lib/dfg/utils/display";
   import { faded } from "$lib/dfg/utils/emphasis";
@@ -326,6 +331,21 @@
       ];
     });
 
+    // Under Waiting time an edge is shaded and thickened by its wait, against
+    // the longest of every edge across every Group, so both split panels share
+    // one scale. `null` where no wait was measured.
+    const waitOf = (edge: { source: number; target: number }, of: FaceGroup[]) =>
+      pooledWait(waits.get(edgeKey(edge.source, edge.target)), of, view.statistic);
+    const longestWait =
+      edgeLabel === "waiting"
+        ? simplified.edges.reduce((top, edge) => Math.max(top, waitOf(edge, groups) ?? 0), 0)
+        : 0;
+    const darknessOf = (edge: { source: number; target: number }) => {
+      if (edgeLabel !== "waiting") return null;
+      const wait = waitOf(edge, shown);
+      return wait === null ? null : waitDarkness(wait, longestWait);
+    };
+
     const visible = new Set(nodes.map((node) => Number(node.id)));
     const drawn = simplified.edges
       .filter((edge) => visible.has(edge.source) && visible.has(edge.target))
@@ -344,6 +364,7 @@
           key,
           lines: linesOf(edge, shown),
           stroke: edgeStroke(edge.counts, measured.get(key) ?? [], groups),
+          darkness: darknessOf(edge),
           route: prepareRoute(points)
         };
       });
@@ -368,11 +389,14 @@
       focus === null
         ? busiest(simplified.edges, view.measure)
         : busiestPerCase(simplified.edges, caseCounts, view.measure);
-    const edges: Edge[] = drawn.map(({ edge, key, lines, stroke, route }) => {
+    const edges: Edge[] = drawn.map(({ edge, key, lines, stroke: tested, darkness, route }) => {
+      const stroke = tested ?? (darkness === null ? null : waitStroke(darkness));
       const width =
         view.edgeWidth === "uniform"
           ? EDGE_WIDTH_UNIFORM
-          : edgeWidth(facing(edge.counts), busiestEdge, view.measure);
+          : edgeLabel === "waiting"
+            ? EDGE_WIDTH_MIN + (darkness ?? 0) * (EDGE_WIDTH_MAX - EDGE_WIDTH_MIN)
+            : edgeWidth(facing(edge.counts), busiestEdge, view.measure);
       const shape = arrow(route, boxes.get(edge.target) ?? null, width);
       const clickable = edgeInspectable(edge.source, edge.target);
       return {

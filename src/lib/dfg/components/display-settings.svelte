@@ -260,7 +260,10 @@
             label="Edge width"
             value={view.edgeWidth}
             options={[
-              { value: "scaled" as const, label: "By count" },
+              {
+                value: "scaled" as const,
+                label: edgeLabel === "waiting" ? "By wait" : "By count"
+              },
               { value: "uniform" as const, label: "Uniform" }
             ]}
             onchange={(value) => (view.edgeWidth = value)}
@@ -268,7 +271,9 @@
         </div>
       </div>
       <span class="text-muted-foreground text-[0.625rem]">
-        Count splits the bar and thickens edges.
+        {edgeLabel === "waiting"
+          ? "Count splits the bar. Edges darken and thicken with their waiting time."
+          : "Count splits the bar and thickens edges."}
       </span>
     </div>
 

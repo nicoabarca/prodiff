@@ -93,6 +93,44 @@ describe("forwardOrder", () => {
     expect(order).toEqual([START_ID, open, assign, work, solve, END_ID]);
   });
 
+  it("keeps the one opening activity first when every case comes back to it", () => {
+    // Numbered so no tie falls to the opening activity by its id.
+    const [work, ask, receive, solve, assign, close, open] = [2, 3, 4, 5, 6, 7, 8];
+    const reopened = fold([
+      {
+        activities: [
+          open,
+          assign,
+          work,
+          ask,
+          receive,
+          work,
+          solve,
+          open,
+          assign,
+          work,
+          solve,
+          close
+        ],
+        cases: { a: 59 }
+      },
+      {
+        activities: [open, assign, work, solve, open, assign, work, solve, close],
+        cases: { a: 97 }
+      }
+    ]);
+    const rank = forwardOrder(
+      {
+        nodes: [...reopened.nodes.keys()].map((id) => ({ id })),
+        edges: reopened.edges
+      } as unknown as Simplified,
+      "cases"
+    );
+    const order = [...rank.keys()].sort((x, y) => rank.get(x)! - rank.get(y)!);
+
+    expect(order.slice(0, 4)).toEqual([START_ID, open, assign, work]);
+  });
+
   it("draws a back edge from its own source to its own target", async () => {
     const placed = await layout(graph, "TB", "cases", new Map());
     const route = placed.routes.get(edgeId(work, assign))!;

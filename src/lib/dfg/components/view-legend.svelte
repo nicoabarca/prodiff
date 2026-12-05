@@ -12,6 +12,7 @@
   import { splitting, view } from "$lib/dfg/state/view.svelte";
   import type { FaceGroup } from "$lib/dfg/types";
   import { builtAttributes, shownEdgeLabel } from "$lib/dfg/utils/display";
+  import { waitStroke } from "$lib/dfg/utils/face";
   import { figureAttributes, nodeFigure, type NodeFigure } from "$lib/dfg/utils/figure";
   import { nodeDifferences, type Finding } from "$lib/dfg/utils/findings";
   import { shade } from "$lib/groups/utils/shade";
@@ -171,6 +172,21 @@
   Line width = {view.measure}
 {/snippet}
 
+{#snippet waitGlyph()}
+  <span class="flex h-7.5 items-stretch gap-1.75">
+    {#each [0.25, 0.5, 0.75, 1] as darkness (darkness)}
+      <span
+        style="width:{(view.edgeWidth === 'scaled' ? darkness * 0.375 : 0.1875).toFixed(
+          4
+        )}rem;background:{waitStroke(darkness)}"
+      ></span>
+    {/each}
+  </span>
+{/snippet}
+{#snippet waitTitle()}
+  {view.edgeWidth === "scaled" ? "Darker, thicker" : "Darker"} = longer {stat.toLowerCase()} wait
+{/snippet}
+
 {#snippet heatGlyph()}
   <span class="flex h-7.5 items-stretch gap-1.75">
     <span class="w-0.75" style="background:{EDGE}"></span>
@@ -250,7 +266,9 @@
         {#if edgeLabel !== "off"}
           {@render row(edgeGlyph, edgeLabelTitle, comparing ? `${edgeSub}, per group` : edgeSub)}
         {/if}
-        {#if view.edgeWidth === "scaled"}
+        {#if edgeLabel === "waiting"}
+          {@render row(waitGlyph, waitTitle, "In proportion to the longest wait on the graph")}
+        {:else if view.edgeWidth === "scaled"}
           {@render row(widthGlyph, widthTitle, `Thicker lines carry more ${view.measure}`)}
         {/if}
         {#if heatFor}
