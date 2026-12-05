@@ -128,9 +128,10 @@ function selfLoopLabel(corner: Point, id: number, direction: Direction, size: Si
 /**
  * Ranks the nodes so the busiest flow runs forward, by Eades, Lin and Smyth's
  * greedy heuristic weighted by each edge's count: sinks go last, sources
- * first, and otherwise the node whose outgoing weight most exceeds its
- * incoming weight is placed next. An edge from a later node to an earlier one
- * is a back edge.
+ * first, and otherwise the node the nodes already placed first send the most
+ * to is placed next, ties going to the one whose outgoing weight most exceeds
+ * its incoming weight. An activity every case returns to still follows Start.
+ * An edge from a later node to an earlier one is a back edge.
  */
 export function forwardOrder(graph: Simplified, measure: Measure): Map<number, number> {
   const out = new Map<number, Map<number, number>>();
@@ -157,6 +158,8 @@ export function forwardOrder(graph: Simplified, measure: Measure): Map<number, n
     into.delete(id);
   };
 
+  /** What the nodes already placed first send to each node not yet placed. */
+  const reached = new Map<number, number>();
   const head: number[] = [];
   const tail: number[] = [];
   while (out.size > 0) {
@@ -168,9 +171,15 @@ export function forwardOrder(graph: Simplified, measure: Measure): Map<number, n
       continue;
     }
     const lead = (id: number) => sum(out.get(id)!) - sum(into.get(id)!);
+    const fed = (id: number) => reached.get(id) ?? 0;
+    const ahead = (id: number, best: number) =>
+      fed(id) > fed(best) || (fed(id) === fed(best) && lead(id) > lead(best));
     const next =
       ids.find((id) => into.get(id)!.size === 0) ??
-      ids.reduce((best, id) => (lead(id) > lead(best) ? id : best));
+      ids.reduce((best, id) => (ahead(id, best) ? id : best));
+    for (const [target, weight] of out.get(next)!) {
+      reached.set(target, fed(target) + weight);
+    }
     head.push(next);
     remove(next);
   }
