@@ -161,7 +161,10 @@ fn per_case(
     timestamp_col: &str,
     activity_col: &str,
 ) -> Result<DataFrame, String> {
-    let ordered = col(activity_col).sort_by([col(timestamp_col)], SortMultipleOptions::default());
+    let ordered = col(activity_col).sort_by(
+        [col(timestamp_col)],
+        SortMultipleOptions::default().with_maintain_order(true),
+    );
     let millis = col(timestamp_col)
         .cast(DataType::Datetime(TimeUnit::Milliseconds, None))
         .cast(DataType::Int64);
