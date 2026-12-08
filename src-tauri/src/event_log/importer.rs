@@ -320,14 +320,17 @@ pub(crate) fn import_frame(
     }
 
     // Every later count and trace analysis assumes each case's events run in
-    // timestamp order.
+    // timestamp order. Events with the same timestamps keep the order of the file.
     let end_ts_col = require_role(columns, ColumnRole::CompleteTimestamp)?;
     let mut sort_cols = vec![case_col, end_ts_col];
     if let Some(start_ts_col) = find_role(columns, ColumnRole::StartTimestamp) {
         sort_cols.push(start_ts_col);
     }
     df = df
-        .sort(sort_cols, SortMultipleOptions::default())
+        .sort(
+            sort_cols,
+            SortMultipleOptions::default().with_maintain_order(true),
+        )
         .map_err(|e| e.to_string())?;
 
     let stats = summarize(&df, columns)?;
@@ -781,6 +784,119 @@ B7,Payment,2006-09-10 14:30,C
             ["Create Fine", "Send Fine", "Create Fine", "Payment"]
         );
         assert!(!staging_dir(&project).exists());
+    }
+
+    #[test]
+    fn events_with_the_same_timestamps_keep_the_order_of_the_file() {
+        let scratch = Scratch::new("ties");
+        let mut csv = String::from("case,activity,start,end\n");
+        for case in 0..5000 {
+            csv.push_str(&format!("{case},Open,2024-01-01 09:00,2024-01-01 09:00\n"));
+            csv.push_str(&format!("{case},Rate,2024-01-01 10:00,2024-01-01 10:00\n"));
+            csv.push_str(&format!(
+                "{case},Escalate,2024-01-01 10:00,2024-01-01 10:00\n"
+            ));
+        }
+        let source = scratch.csv(&csv);
+        let columns: Vec<ColumnMapping> = serde_json::from_str(
+            r#"[
+              {"name":"case","role":"case_id","type":"string","scope":"case","caseResolution":"constant"},
+              {"name":"activity","role":"activity_name","type":"string","scope":"event"},
+              {"name":"start","role":"start_timestamp","type":"datetime","scope":"event","timestampFormat":"YYYY-MM-DD HH:mm"},
+              {"name":"end","role":"complete_timestamp","type":"datetime","scope":"event","timestampFormat":"YYYY-MM-DD HH:mm"}
+            ]"#,
+        )
+        .unwrap();
+
+        let result = import_event_log(&scratch.project(), &source, &columns, &[])
+            .unwrap()
+            .event_log;
+
+        assert_eq!(result.stats.variants, 1);
+        let file = fs::File::open(&result.event_log_path).unwrap();
+        let written = ParquetReader::new(file).finish().unwrap();
+        let activities = column_to_strings(&written, "activity").unwrap();
+        for trace in activities.chunks(3) {
+            assert_eq!(trace, ["Open", "Rate", "Escalate"]);
+        }
+    }
+
+    /// The help desk log from the Process Mining course, read from the path in
+    /// `PRODIFF_MESA_AYUDA`. In 94 cases "Recibir evaluacion de servicio" and
+    /// "Escalar incidente" share both timestamps, the evaluation first in the file.
+    #[test]
+    #[ignore = "needs PRODIFF_MESA_AYUDA pointing at mesa_ayuda.csv"]
+    fn the_help_desk_log_keeps_its_tied_events_in_file_order() {
+        let source = std::env::var("PRODIFF_MESA_AYUDA").unwrap();
+        let columns: Vec<ColumnMapping> = serde_json::from_str(
+            r#"[
+              {"name":"ID Caso","role":"case_id","type":"string","scope":"case","caseResolution":"constant"},
+              {"name":"Actividad","role":"activity_name","type":"string","scope":"event"},
+              {"name":"Inicio","role":"start_timestamp","type":"datetime","scope":"event","timestampFormat":"YYYY-MM-DD HH:mm:ss"},
+              {"name":"Fin","role":"complete_timestamp","type":"datetime","scope":"event","timestampFormat":"YYYY-MM-DD HH:mm:ss"},
+              {"name":"Ejecutor","role":"other","type":"string","scope":"event"}
+            ]"#,
+        )
+        .unwrap();
+        let closed_or_escalated = group(
+            "Ended001",
+            r#"[{"kind":"endpoint","position":"end","mode":"mandatory","activities":["Cerrar incidente","Escalar incidente"]}]"#,
+        );
+        let import = |label: &str| {
+            let scratch = Scratch::new(label);
+            let result = import_event_log(
+                &scratch.project(),
+                &source,
+                &columns,
+                std::slice::from_ref(&closed_or_escalated),
+            )
+            .unwrap();
+            let file = fs::File::open(&result.event_log.event_log_path).unwrap();
+            (result, ParquetReader::new(file).finish().unwrap())
+        };
+
+        let (result, written) = import("help-desk-1");
+        let stats = &result.event_log.stats;
+        assert_eq!(
+            (stats.cases, stats.events, stats.variants),
+            (1817, 15707, 31)
+        );
+        assert_eq!(
+            (result.groups[0].cases, result.groups[0].variants),
+            (1779, 25)
+        );
+
+        let cases = column_to_strings(&written, "ID Caso").unwrap();
+        let activities = column_to_strings(&written, "Actividad").unwrap();
+        let mut ends: HashMap<&str, usize> = HashMap::new();
+        let (mut forward, mut backward) = (HashSet::new(), HashSet::new());
+        for i in 0..cases.len() {
+            if i + 1 == cases.len() || cases[i + 1] != cases[i] {
+                *ends.entry(activities[i].as_str()).or_default() += 1;
+                continue;
+            }
+            match (activities[i].as_str(), activities[i + 1].as_str()) {
+                ("Recibir evaluacion de servicio", "Escalar incidente") => {
+                    forward.insert(&cases[i])
+                }
+                ("Escalar incidente", "Recibir evaluacion de servicio") => {
+                    backward.insert(&cases[i])
+                }
+                _ => false,
+            };
+        }
+        assert_eq!(
+            ends,
+            HashMap::from([
+                ("Cerrar incidente", 1657),
+                ("Escalar incidente", 122),
+                ("Notificar al usuario", 38)
+            ])
+        );
+        assert_eq!((forward.len(), backward.len()), (94, 0));
+
+        let (_, again) = import("help-desk-2");
+        assert!(written.equals_missing(&again));
     }
 
     const PAIRED_XES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
