@@ -63,6 +63,18 @@ export async function setBehaviour(project: Project, coverage: number) {
   reframe();
 }
 
+/**
+ * Re-cuts the applied selection to where the Behaviour slider stands, against
+ * the Variant list in hand, so the slider still describes the graph after the
+ * compared Groups change. A selection picked by hand is left as it is.
+ */
+export async function followBehaviour(project: Project) {
+  if (cuts.coverage === null) return;
+  const keys = variantsCovering(selection.variants.rows, cuts.coverage / 100);
+  if (sameSelection(keys, selectedVariants())) return;
+  await saveSettings(project.id, { ...settings.value, selectedVariants: [...keys] });
+}
+
 export function setPaths(paths: number) {
   if (paths === cuts.paths) return;
   cuts.paths = paths;

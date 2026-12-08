@@ -10,6 +10,7 @@ import { customColumns } from "$lib/custom-attributes/state/custom-attributes.sv
 import { comparedIds, comparisonKey, relationReady } from "$lib/groups/state/comparison.svelte";
 import { selected } from "$lib/dfg/state/view.svelte";
 import {
+  followBehaviour,
   loadVariants,
   resetVariantsState,
   selectedVariants,
@@ -121,6 +122,8 @@ export async function load(project: Project, force = false) {
   selected.id = null;
   try {
     await loadVariants(project);
+    if (!current()) return;
+    await followBehaviour(project);
     if (!current()) return;
     const attributes = selectedAttributes(project);
     const variants = variantSettings.value.selectedVariants;
