@@ -16,9 +16,8 @@ mod structs;
 mod timeframe;
 
 pub use enums::{Endpoint, Filter};
-pub(crate) use predicates::timestamp_millis;
 
-use crate::column_mapping::{case_resolution, require_role, ColumnMapping, ColumnRole};
+use crate::column_mapping::{case_resolution, find_role, require_role, ColumnMapping, ColumnRole};
 use polars::prelude::*;
 use std::collections::{HashMap, HashSet};
 
@@ -72,7 +71,8 @@ fn apply_one(
             activities,
         } => endpoint::apply(lf, *position, *mode, activities, case_col, activity_col),
         Filter::Duration { mode, min, max } => {
-            duration::apply(lf, *mode, *min, *max, case_col, timestamp_col)
+            let start_col = find_role(mapping, ColumnRole::StartTimestamp);
+            duration::apply(lf, *mode, *min, *max, case_col, start_col, timestamp_col)
         }
         Filter::Follower {
             column,

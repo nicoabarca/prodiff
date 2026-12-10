@@ -7,7 +7,7 @@ use super::queries::{
 };
 use super::structs::{ChainStep, DayLoad, DistinctValues, DurationBin, PreviewTable};
 use super::Endpoint;
-use crate::column_mapping::{case_resolution, require_role, ColumnMapping, ColumnRole};
+use crate::column_mapping::{case_resolution, find_role, require_role, ColumnMapping, ColumnRole};
 use crate::event_log::storage::project_dir_for_app;
 use crate::filters::Filter;
 use crate::parsing::commands::off_main_thread;
@@ -49,8 +49,14 @@ pub async fn duration_histogram(
     off_main_thread(move || {
         let case_col = require_role(&columns, ColumnRole::CaseId)?;
         let timestamp_col = require_role(&columns, ColumnRole::CompleteTimestamp)?;
+        let start_col = find_role(&columns, ColumnRole::StartTimestamp);
         let df = filtered(&dir, &read_event_log(&dir)?, &chain, &columns)?;
-        Ok(histogram(&case_durations(df, case_col, timestamp_col)?))
+        Ok(histogram(&case_durations(
+            df,
+            case_col,
+            start_col,
+            timestamp_col,
+        )?))
     })
     .await
 }
@@ -89,8 +95,14 @@ pub async fn daily_case_load(
     off_main_thread(move || {
         let case_col = require_role(&columns, ColumnRole::CaseId)?;
         let timestamp_col = require_role(&columns, ColumnRole::CompleteTimestamp)?;
+        let start_col = find_role(&columns, ColumnRole::StartTimestamp);
         let df = filtered(&dir, &read_event_log(&dir)?, &chain, &columns)?;
-        Ok(daily_load(&case_spans(df, case_col, timestamp_col)?))
+        Ok(daily_load(&case_spans(
+            df,
+            case_col,
+            start_col,
+            timestamp_col,
+        )?))
     })
     .await
 }

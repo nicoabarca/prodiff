@@ -274,6 +274,33 @@ fn write_staged(
         .collect()
 }
 
+/// Each case's events in timestamp order, which every later count and trace
+/// analysis assumes: by completion, then start. Events with the same
+/// timestamps keep the order of the file.
+fn in_trace_order(df: DataFrame, columns: &[ColumnMapping]) -> Result<DataFrame, String> {
+    let case_col = require_role(columns, ColumnRole::CaseId)?;
+    let end_ts_col = require_role(columns, ColumnRole::CompleteTimestamp)?;
+    let mut sort_cols = vec![case_col, end_ts_col];
+    if let Some(start_ts_col) = find_role(columns, ColumnRole::StartTimestamp) {
+        sort_cols.push(start_ts_col);
+    }
+    df.sort(
+        sort_cols,
+        SortMultipleOptions::default().with_maintain_order(true),
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// The Event Log at `source_path` as an import writes it, without writing it.
+#[cfg(test)]
+pub(crate) fn read_as_imported(
+    source_path: &str,
+    columns: &[ColumnMapping],
+) -> Result<DataFrame, String> {
+    let df = cast_to_declared(read_event_log(source_path, None)?, columns)?;
+    in_trace_order(df, columns)
+}
+
 /// Imports the Event Log at `source_path` into `project_dir`, replacing whatever
 /// was there, and applies `groups` to it in order. A failure, in the import or
 /// in any Group, leaves `project_dir` as it was and no staging directory behind.
@@ -319,19 +346,7 @@ pub(crate) fn import_frame(
         ));
     }
 
-    // Every later count and trace analysis assumes each case's events run in
-    // timestamp order. Events with the same timestamps keep the order of the file.
-    let end_ts_col = require_role(columns, ColumnRole::CompleteTimestamp)?;
-    let mut sort_cols = vec![case_col, end_ts_col];
-    if let Some(start_ts_col) = find_role(columns, ColumnRole::StartTimestamp) {
-        sort_cols.push(start_ts_col);
-    }
-    df = df
-        .sort(
-            sort_cols,
-            SortMultipleOptions::default().with_maintain_order(true),
-        )
-        .map_err(|e| e.to_string())?;
+    df = in_trace_order(df, columns)?;
 
     let stats = summarize(&df, columns)?;
 

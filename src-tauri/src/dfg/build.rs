@@ -45,9 +45,19 @@ pub(super) struct CaseLevelAgg {
     pub accs: HashMap<String, Acc>,
 }
 
+/// A numeric attribute at an activity, or the wait on an edge, per Group id:
+/// every occurrence, which its figures describe, and one mean per case, which
+/// its Significance Test compares.
+#[derive(Default)]
+pub(super) struct NumericAgg {
+    pub occurrences: HashMap<String, Acc>,
+    pub per_case: HashMap<String, Acc>,
+}
+
 #[derive(Default)]
 pub(super) struct NodeAgg {
     pub counts: HashMap<String, Counts>,
+    pub numeric: HashMap<String, NumericAgg>,
     pub attributes: HashMap<String, HashMap<String, Acc>>,
     pub attribute_cases: HashMap<String, HashMap<String, i64>>,
     pub occurrences: HashMap<String, Acc>,
@@ -58,7 +68,7 @@ pub(super) struct VariantAgg {
     pub cases: HashMap<String, i64>,
 }
 
-pub(super) type Transitions = HashMap<(String, String), HashMap<String, Acc>>;
+pub(super) type Transitions = HashMap<(String, String), NumericAgg>;
 
 pub(super) struct Aggregates {
     pub nodes: HashMap<String, NodeAgg>,
@@ -287,9 +297,8 @@ fn with_previous(events: DataFrame, cases: usize) -> Result<DataFrame, String> {
 }
 
 /// Event and case counts per activity, how many times each case that reaches
-/// it runs it, and each numeric attribute as one value per case: the mean of
-/// that case's events at the activity, so a case that repeats an activity is
-/// one observation.
+/// it runs it, and each numeric attribute twice: every event at the activity,
+/// and one value per case, the mean of that case's events there.
 fn node_counts(
     lf: &LazyFrame,
     attributes: &[EventAttr],
@@ -326,10 +335,37 @@ fn node_counts(
             nodes
                 .entry(labels[row].clone())
                 .or_default()
-                .attributes
+                .numeric
                 .entry(attr.name.clone())
                 .or_default()
+                .per_case
                 .insert(groups[row].clone(), Acc::Num(values));
+        }
+    }
+    if numeric().next().is_some() {
+        let events = lf
+            .clone()
+            .group_by([col(GROUP), col(ACT)])
+            .agg(
+                numeric()
+                    .map(|attr| col(&attr.column).drop_nulls().cast(DataType::Float64))
+                    .collect::<Vec<_>>(),
+            )
+            .collect()
+            .map_err(|e| e.to_string())?;
+        let groups = strings(&events, GROUP)?;
+        let labels = strings(&events, ACT)?;
+        for attr in numeric() {
+            for (row, values) in float_lists(&events, &attr.column)?.into_iter().enumerate() {
+                nodes
+                    .entry(labels[row].clone())
+                    .or_default()
+                    .numeric
+                    .entry(attr.name.clone())
+                    .or_default()
+                    .occurrences
+                    .insert(groups[row].clone(), Acc::Num(values));
+            }
         }
     }
     for (row, values) in float_lists(&df, OCCURRENCES)?.into_iter().enumerate() {
@@ -574,29 +610,40 @@ impl Cases {
     }
 }
 
-/// Each pair's wait as one value per case: the mean of the case's waits on it.
+/// Each pair's wait twice: every time a case follows it, and one value per
+/// case, the mean of that case's waits on it.
 fn transitions(lf: &LazyFrame) -> Result<Transitions, String> {
-    let df = lf
+    let followed = lf.clone().filter(col(PREVIOUS).is_not_null());
+    let per_case = followed
         .clone()
-        .filter(col(PREVIOUS).is_not_null())
         .group_by([col(GROUP), col(PREVIOUS), col(ACT), col(CASE)])
         .agg([col(DELTA).mean().alias(DELTA)])
         .group_by([col(GROUP), col(PREVIOUS), col(ACT)])
         .agg([col(DELTA).drop_nulls().alias(DELTA)])
         .collect()
         .map_err(|e| e.to_string())?;
-
-    let groups = strings(&df, GROUP)?;
-    let sources = strings(&df, PREVIOUS)?;
-    let targets = strings(&df, ACT)?;
-    let deltas = float_lists(&df, DELTA)?;
+    let occurrences = followed
+        .group_by([col(GROUP), col(PREVIOUS), col(ACT)])
+        .agg([col(DELTA).drop_nulls().alias(DELTA)])
+        .collect()
+        .map_err(|e| e.to_string())?;
 
     let mut transitions: Transitions = HashMap::new();
-    for (row, delta) in deltas.into_iter().enumerate() {
-        transitions
-            .entry((sources[row].clone(), targets[row].clone()))
-            .or_default()
-            .insert(groups[row].clone(), Acc::Num(delta));
+    for (df, per_case) in [(&per_case, true), (&occurrences, false)] {
+        let groups = strings(df, GROUP)?;
+        let sources = strings(df, PREVIOUS)?;
+        let targets = strings(df, ACT)?;
+        for (row, delta) in float_lists(df, DELTA)?.into_iter().enumerate() {
+            let agg = transitions
+                .entry((sources[row].clone(), targets[row].clone()))
+                .or_default();
+            let accs = if per_case {
+                &mut agg.per_case
+            } else {
+                &mut agg.occurrences
+            };
+            accs.insert(groups[row].clone(), Acc::Num(delta));
+        }
     }
     Ok(transitions)
 }

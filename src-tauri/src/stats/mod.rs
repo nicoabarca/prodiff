@@ -2,8 +2,8 @@
 //! callers hand over a DataFrame and the Column Mapping and get every figure
 //! the dashboard shows.
 
-use crate::column_mapping::{require_role, ColumnMapping, ColumnRole};
-use crate::time::millis_to_iso;
+use crate::column_mapping::{find_role, require_role, ColumnMapping, ColumnRole};
+use crate::time::{case_duration_expr, millis_to_iso};
 use polars::prelude::*;
 
 #[derive(serde::Serialize, Debug)]
@@ -31,6 +31,7 @@ pub(crate) fn summarize(
     let case_col = require_role(mapping, ColumnRole::CaseId)?;
     let activity_col = require_role(mapping, ColumnRole::ActivityName)?;
     let timestamp_col = require_role(mapping, ColumnRole::CompleteTimestamp)?;
+    let start_col = find_role(mapping, ColumnRole::StartTimestamp);
 
     match df.column(timestamp_col).map_err(|e| e.to_string())?.dtype() {
         DataType::Datetime(_, _) | DataType::Date => {}
@@ -65,7 +66,7 @@ pub(crate) fn summarize(
 
     let timestamps = timestamps_as_millis(&valid, timestamp_col)?;
 
-    let per_case = per_case(&valid, case_col, timestamp_col, activity_col)?;
+    let per_case = per_case(&valid, case_col, start_col, timestamp_col, activity_col)?;
     let n_unique = |name: &str| -> Result<i64, String> {
         Ok(per_case
             .column(name)
@@ -158,6 +159,7 @@ fn duration_summary(per_case: &DataFrame) -> Result<DurationSummary, String> {
 fn per_case(
     df: &DataFrame,
     case_col: &str,
+    start_col: Option<&str>,
     timestamp_col: &str,
     activity_col: &str,
 ) -> Result<DataFrame, String> {
@@ -165,10 +167,6 @@ fn per_case(
         [col(timestamp_col)],
         SortMultipleOptions::default().with_maintain_order(true),
     );
-    let millis = col(timestamp_col)
-        .cast(DataType::Datetime(TimeUnit::Milliseconds, None))
-        .cast(DataType::Int64);
-
     df.clone()
         .lazy()
         .group_by([col(case_col)])
@@ -176,7 +174,7 @@ fn per_case(
             ordered.clone().alias("trace_activities"),
             ordered.clone().first().alias("start_activity"),
             ordered.last().alias("end_activity"),
-            (millis.clone().max() - millis.min()).alias("duration_ms"),
+            case_duration_expr(start_col, timestamp_col).alias("duration_ms"),
         ])
         .with_column(
             col("trace_activities")

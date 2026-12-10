@@ -10,6 +10,7 @@ use crate::column_mapping::{
     find_role, require_role, resolve_row, CaseResolution, ColumnMapping, ColumnRole, ColumnScope,
     ColumnType,
 };
+use crate::time::case_duration;
 use polars::prelude::*;
 use std::collections::HashMap;
 
@@ -196,11 +197,12 @@ fn pass(
     for &(from, to) in &bounds {
         let first = rows[from];
         let last = rows[to - 1];
-        let times = rows[from..to].iter().filter_map(|&r| complete[r]);
-        let (low, high) = times.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
-            (lo.min(t), hi.max(t))
-        });
-        durations.push(high - low);
+        let events = rows[from..to]
+            .iter()
+            .map(|&r| (start.as_ref().and_then(|s| s[r]), complete[r]));
+        if let Some(duration) = case_duration(events) {
+            durations.push(duration);
+        }
         *starts
             .entry(activities[first].clone().unwrap_or_default())
             .or_default() += 1;
@@ -626,5 +628,150 @@ mod tests {
         // Every case is A then B: one Variant, followed by both Groups.
         assert_eq!(result.variant_census.shared, 1);
         assert_eq!(result.variant_census.only["a"], 0);
+    }
+
+    mod produccion {
+        use super::*;
+        use crate::event_log::produccion::{
+            assert_minute, dhm, ended, group, log, mapping, piece, rejected,
+        };
+        use crate::filters::queries::case_durations;
+        use crate::time::case_duration_expr;
+
+        fn figures(logs: &[GroupLog], with_start: bool) -> GroupComparison {
+            compare(logs, &mapping(with_start), &[]).unwrap()
+        }
+
+        fn mean_median(figures: &GroupFigures) -> (f64, f64) {
+            let Some(Summary::Numerical { mean, median, .. }) = &figures.duration else {
+                panic!("expected a numeric duration");
+            };
+            (*mean, *median)
+        }
+
+        #[test]
+        #[ignore = "needs PRODIFF_PRODUCCION pointing at produccion.csv"]
+        fn a_case_lasts_from_its_first_start_to_its_last_completion() {
+            let all = log(true);
+            let result = figures(&[group("all", all.clone())], true);
+            let whole = &result.groups[0];
+            let Some(Summary::Numerical {
+                mean, median, max, ..
+            }) = &whole.duration
+            else {
+                panic!("expected a numeric duration");
+            };
+            assert_eq!(whole.cases, 703);
+            assert_minute("mean", *mean, dhm(1, 17, 5));
+            assert_minute("median", *median, dhm(1, 7, 4));
+            assert_minute("P90", whole.duration_p90.unwrap(), dhm(3, 6, 59));
+            assert_minute("max", *max, dhm(8, 1, 59));
+
+            let overview = &whole.stats;
+            assert_minute(
+                "overview mean",
+                overview.avg_case_duration_ms.unwrap(),
+                *mean,
+            );
+            assert_minute(
+                "overview median",
+                overview.median_case_duration_ms.unwrap(),
+                *median,
+            );
+            assert_minute("overview max", overview.max_case_duration_ms.unwrap(), *max);
+
+            let histogram = case_durations(all.clone(), "ID Caso", Some("Inicio"), "Fin").unwrap();
+            let histogram_mean = histogram.iter().sum::<i64>() as f64 / histogram.len() as f64;
+            assert_minute("filter histogram mean", histogram_mean, *mean);
+
+            let formula = all
+                .lazy()
+                .group_by([col("ID Caso")])
+                .agg([case_duration_expr(Some("Inicio"), "Fin").alias("d")])
+                .select([col("d").cast(DataType::Float64).mean()])
+                .collect()
+                .unwrap();
+            let formula_mean = formula.column("d").unwrap().f64().unwrap().get(0).unwrap();
+            assert_minute("duration() mean", formula_mean, *mean);
+        }
+
+        #[test]
+        #[ignore = "needs PRODIFF_PRODUCCION pointing at produccion.csv"]
+        fn case_durations_hold_in_every_group() {
+            let finished = ended(&log(true));
+            let result = figures(&[group("ended", finished.clone())], true);
+            assert_eq!(result.groups[0].cases, 700);
+            let (mean, median) = mean_median(&result.groups[0]);
+            assert_minute("ended mean", mean, dhm(1, 17, 9));
+            assert_minute("ended median", median, dhm(1, 7, 3));
+
+            let result = figures(
+                &[
+                    group("rejected", rejected(&finished, true)),
+                    group("clean", rejected(&finished, false)),
+                ],
+                true,
+            );
+            assert_eq!((result.groups[0].cases, result.groups[1].cases), (154, 546));
+            assert_minute(
+                "rejected mean",
+                mean_median(&result.groups[0]).0,
+                dhm(2, 18, 35),
+            );
+            assert_minute(
+                "clean mean",
+                mean_median(&result.groups[1]).0,
+                dhm(1, 9, 58),
+            );
+            assert!(result.duration_test.is_some());
+
+            for (kind, expected) in [(1, dhm(1, 8, 29)), (2, dhm(2, 14, 10)), (3, dhm(1, 10, 3))] {
+                let result = figures(&[group("piece", piece(&finished, kind))], true);
+                assert_minute(
+                    &format!("piece {kind} mean"),
+                    mean_median(&result.groups[0]).0,
+                    expected,
+                );
+            }
+        }
+
+        #[test]
+        #[ignore = "needs PRODIFF_PRODUCCION pointing at produccion.csv"]
+        fn an_activity_lasts_its_mean_over_every_event() {
+            let first = piece(&ended(&log(true)), 1);
+            let result = figures(&[group("piece", first)], true);
+            let average = |name: &str| {
+                result
+                    .activities
+                    .iter()
+                    .find(|row| row.name == name)
+                    .unwrap()
+                    .avg_duration_ms["piece"]
+            };
+            assert_minute(
+                "Tornear y fresar",
+                average("Tornear y fresar"),
+                dhm(0, 2, 54),
+            );
+            assert_minute("Rectificar", average("Rectificar"), dhm(0, 1, 31));
+            assert_minute(
+                "Chequear calidad",
+                average("Chequear calidad"),
+                dhm(0, 0, 45),
+            );
+            assert_minute("Lapear", average("Lapear"), dhm(0, 0, 32));
+        }
+
+        #[test]
+        #[ignore = "needs PRODIFF_PRODUCCION pointing at produccion.csv"]
+        fn a_single_timestamp_log_spans_its_first_completion_to_its_last() {
+            let result = figures(&[group("all", log(false))], false);
+            let Some(Summary::Numerical { mean, max, .. }) = &result.groups[0].duration else {
+                panic!("expected a numeric duration");
+            };
+            assert_minute("mean", *mean, dhm(1, 13, 31));
+            assert_minute("max", *max, dhm(7, 20, 58));
+            assert!(!result.has_activity_duration);
+        }
     }
 }
