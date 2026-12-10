@@ -2,8 +2,8 @@
 //! formula text: it receives this tree, checks the columns it names against the
 //! attribute's scope and folds it into a Polars expression.
 
-use crate::column_mapping::{require_role, CaseResolution, ColumnMapping, ColumnRole};
-use crate::filters::timestamp_millis;
+use crate::column_mapping::{find_role, require_role, CaseResolution, ColumnMapping, ColumnRole};
+use crate::time::case_duration_expr;
 use polars::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -181,7 +181,7 @@ impl Formula {
     }
 
     /// The columns evaluating the formula reads: its operands, plus the case id
-    /// for case scope and the complete timestamp when it holds `duration()`.
+    /// for case scope and the timestamps when it holds `duration()`.
     pub fn read_columns(
         &self,
         scope: AttributeScope,
@@ -193,6 +193,9 @@ impl Formula {
         }
         if self.has_duration() {
             names.push(require_role(columns, ColumnRole::CompleteTimestamp)?.to_owned());
+            if let Some(start) = find_role(columns, ColumnRole::StartTimestamp) {
+                names.push(start.to_owned());
+            }
         }
         names.sort();
         names.dedup();
@@ -275,8 +278,8 @@ impl Formula {
             (Formula::Count, AttributeScope::Case) => len().cast(DataType::Float64),
             (Formula::Duration, AttributeScope::Case) => {
                 let timestamp = require_role(columns, ColumnRole::CompleteTimestamp)?;
-                let ts = timestamp_millis(timestamp).cast(DataType::Int64);
-                (ts.clone().max() - ts.min()).cast(DataType::Float64) / lit(86_400_000.0)
+                let start = find_role(columns, ColumnRole::StartTimestamp);
+                case_duration_expr(start, timestamp).cast(DataType::Float64) / lit(86_400_000.0)
             }
             (
                 Formula::Aggregate { .. } | Formula::Count | Formula::Duration,

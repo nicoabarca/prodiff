@@ -1,9 +1,10 @@
 //! Which method decides each Significance Test at an activity or edge, on one
 //! observation per case. A numeric attribute takes Mann-Whitney on each case's
-//! mean. Everything else is a two-by-two of cases: chi-square while Cochran's
+//! mean, while its figures describe every occurrence. Everything else is a two-by-two of cases: chi-square while Cochran's
 //! rule holds, Fisher's exact test otherwise. A categorical attribute is one
 //! two-by-two per value.
 
+use super::build::NumericAgg;
 use crate::analysis::{Acc, AttributeBlock, Test};
 use statrs::function::factorial::ln_binomial;
 use std::collections::{BTreeSet, HashMap};
@@ -111,9 +112,9 @@ fn fishers_exact(table: [[i64; 2]; 2]) -> Option<f64> {
     Some(p.min(1.0))
 }
 
-/// A numeric attribute, one value per case.
-pub fn numeric(ids: &[String], accs: &HashMap<String, Acc>) -> PlaceBlock {
-    let block = super::block(ids, accs, true);
+/// A numeric attribute: figures over every occurrence, tested on one value per case.
+pub fn numeric(ids: &[String], agg: &NumericAgg) -> PlaceBlock {
+    let block = super::block(ids, &agg.occurrences, &agg.per_case, true);
     let method = block.test.as_ref().map(|_| Method::MannWhitney);
     PlaceBlock { block, method }
 }
@@ -127,7 +128,7 @@ pub fn two_by_two(
     labels: (&str, &str),
 ) -> PlaceBlock {
     let accs = split(ids, hits, totals, labels);
-    let mut block = super::block(ids, &accs, false);
+    let mut block = super::block(ids, &accs, &accs, false);
     let [a, b] = ids else {
         return PlaceBlock {
             block,

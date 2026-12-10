@@ -178,7 +178,12 @@ pub fn build(
     let mut case_level: HashMap<String, AttributeBlock> = aggregates
         .case_level
         .iter()
-        .map(|attr| (attr.name.clone(), block(&ids, &attr.accs, attr.numeric)))
+        .map(|attr| {
+            (
+                attr.name.clone(),
+                block(&ids, &attr.accs, &attr.accs, attr.numeric),
+            )
+        })
         .collect();
     // Case-level attributes are their own family: one test each, no nodes.
     correct_blocks(case_level.values_mut());
@@ -225,13 +230,18 @@ pub fn place_values(
         DfgOutlierTarget::Node {
             activity,
             attribute,
-        } => aggregates
-            .nodes
-            .get(activity)
-            .and_then(|node| node.attributes.get(attribute.name())),
-        DfgOutlierTarget::Edge { from, to } => {
-            aggregates.transitions.get(&(from.clone(), to.clone()))
+        } => {
+            let node = aggregates.nodes.get(activity);
+            if node.is_some_and(|node| node.attributes.contains_key(attribute.name())) {
+                return Err(NOT_NUMERIC.to_string());
+            }
+            node.and_then(|node| node.numeric.get(attribute.name()))
+                .map(|agg| &agg.occurrences)
         }
+        DfgOutlierTarget::Edge { from, to } => aggregates
+            .transitions
+            .get(&(from.clone(), to.clone()))
+            .map(|agg| &agg.occurrences),
         DfgOutlierTarget::Case { .. } => aggregates.case_level.first().map(|attr| &attr.accs),
     }
     .ok_or_else(|| "No values for this place.".to_string())?;
@@ -258,12 +268,16 @@ fn activity_nodes(
             let mut attributes: HashMap<String, PlaceBlock> = HashMap::new();
             let mut values: HashMap<String, HashMap<String, PlaceBlock>> = HashMap::new();
             for attr in &aggregates.attributes {
+                if attr.numeric {
+                    if let Some(agg) = node.numeric.get(&attr.name) {
+                        attributes.insert(attr.name.clone(), significance::numeric(ids, agg));
+                    }
+                    continue;
+                }
                 let Some(accs) = node.attributes.get(&attr.name) else {
                     continue;
                 };
-                if attr.numeric {
-                    attributes.insert(attr.name.clone(), significance::numeric(ids, accs));
-                } else if let Some(cases) = node.attribute_cases.get(&attr.name) {
+                if let Some(cases) = node.attribute_cases.get(&attr.name) {
                     values.insert(attr.name.clone(), significance::per_value(ids, accs, cases));
                 }
             }
@@ -347,17 +361,17 @@ fn transitions(
     }
 
     let mut pairs: HashMap<(usize, usize), HashMap<String, PlaceBlock>> = HashMap::new();
-    for ((source, target), accs) in &aggregates.transitions {
+    for ((source, target), agg) in &aggregates.transitions {
         let (Some(source), Some(target)) = (
             node_id.get(source.as_str()).copied(),
             node_id.get(target.as_str()).copied(),
         ) else {
             continue;
         };
-        pairs.entry((source, target)).or_default().insert(
-            TRANSITION_TIME.to_string(),
-            significance::numeric(ids, accs),
-        );
+        pairs
+            .entry((source, target))
+            .or_default()
+            .insert(TRANSITION_TIME.to_string(), significance::numeric(ids, agg));
     }
     let mut reaching: HashMap<usize, HashMap<String, i64>> =
         HashMap::from([(START_ID, aggregates.case_counts.clone())]);
@@ -442,14 +456,21 @@ fn repeats(occurrences: &HashMap<String, Acc>) -> bool {
     })
 }
 
-fn block(ids: &[String], accs: &HashMap<String, Acc>, numeric: bool) -> AttributeBlock {
+/// The figures of `summarized` and the Significance Test between the two
+/// Groups of `tested`.
+fn block(
+    ids: &[String],
+    summarized: &HashMap<String, Acc>,
+    tested: &HashMap<String, Acc>,
+    numeric: bool,
+) -> AttributeBlock {
     let summaries = ids
         .iter()
-        .filter_map(|id| Some((id.clone(), accs.get(id)?.summary()?)))
+        .filter_map(|id| Some((id.clone(), summarized.get(id)?.summary()?)))
         .collect();
 
     let test = match ids {
-        [a, b] => match (accs.get(a), accs.get(b)) {
+        [a, b] => match (tested.get(a), tested.get(b)) {
             (Some(a), Some(b)) if a.len() >= MIN_GROUP_CASES && b.len() >= MIN_GROUP_CASES => {
                 stats::compare(ids, &[a, b], numeric)
             }
@@ -1114,26 +1135,44 @@ mod tests {
         assert_eq!(held("Bo"), (1, 3));
     }
 
-    #[test]
-    fn a_repeated_activity_is_one_observation_at_its_mean() {
-        let dfg = dfg_with(
-            &log(&[
-                ("1", &[("A", 0, 10), ("B", 1, 20), ("A", 2, 30)]),
-                ("2", &[("A", 0, 70)]),
-            ]),
-            None,
-            &["cost"],
-            false,
-        );
+    fn aggregate_of(a: &DataFrame, attribute: RequestedAttribute) -> build::Aggregates {
+        build::aggregate(&logs(a, None), &mapping(false), &[attribute], None, &|| {
+            false
+        })
+        .unwrap()
+    }
 
-        let Summary::Numerical { n, min, max, .. } =
-            &node(&dfg, "A").attributes["cost"].summaries["a"]
+    #[test]
+    fn a_repeated_activity_shows_every_event_and_is_tested_once_per_case() {
+        let df = log(&[
+            ("1", &[("A", 0, 10), ("B", 1, 20), ("A", 2, 30)]),
+            ("2", &[("A", 0, 70)]),
+        ]);
+        let dfg = dfg_with(&df, None, &["cost"], false);
+
+        let Summary::Numerical {
+            n, min, max, mean, ..
+        } = &node(&dfg, "A").attributes["cost"].summaries["a"]
         else {
             panic!("cost is numeric");
         };
-        assert_eq!(*n, 2);
-        assert_eq!((*min, *max), (20.0, 70.0));
+        assert_eq!(*n, 3);
+        assert_eq!((*min, *max), (10.0, 70.0));
+        assert!((*mean - 110.0 / 3.0).abs() < 1e-9);
         assert_eq!(node(&dfg, "A").counts["a"].events, 3);
+
+        let aggregates = aggregate_of(
+            &df,
+            RequestedAttribute::Column {
+                name: "cost".to_string(),
+            },
+        );
+        let Acc::Num(per_case) = &aggregates.nodes["A"].numeric["cost"].per_case["a"] else {
+            panic!("cost is numeric");
+        };
+        let mut per_case = per_case.clone();
+        per_case.sort_by(f64::total_cmp);
+        assert_eq!(per_case, vec![20.0, 70.0]);
     }
 
     #[test]
@@ -1162,24 +1201,33 @@ mod tests {
     }
 
     #[test]
-    fn a_pair_followed_twice_in_a_case_is_one_wait() {
-        let dfg = dfg_with(
-            &log(&[(
+    fn a_pair_followed_twice_in_a_case_shows_both_waits_and_is_tested_once() {
+        let df = log(&[
+            (
                 "1",
                 &[("A", 0, 10), ("B", 1, 10), ("A", 2, 10), ("B", 5, 10)],
-            )]),
-            None,
-            &[TRANSITION_TIME],
-            false,
-        );
+            ),
+            ("2", &[("A", 0, 10), ("B", 4, 10)]),
+        ]);
+        let dfg = dfg_with(&df, None, &[TRANSITION_TIME], false);
 
         let Summary::Numerical { n, mean, .. } =
             &transition(&dfg, "A", "B").attributes[TRANSITION_TIME].summaries["a"]
         else {
             panic!("a wait is numeric");
         };
-        assert_eq!(*n, 1);
-        assert_eq!(*mean, 2_000.0);
+        assert_eq!(*n, 3);
+        assert!((*mean - 8_000.0 / 3.0).abs() < 1e-9);
+
+        let aggregates = aggregate_of(&df, RequestedAttribute::TransitionTime);
+        let Acc::Num(per_case) =
+            &aggregates.transitions[&("A".to_string(), "B".to_string())].per_case["a"]
+        else {
+            panic!("a wait is numeric");
+        };
+        let mut per_case = per_case.clone();
+        per_case.sort_by(f64::total_cmp);
+        assert_eq!(per_case, vec![2_000.0, 4_000.0]);
     }
 
     #[test]
@@ -1492,5 +1540,123 @@ mod tests {
 
         assert!(node(&dfg, "A").attributes.is_empty());
         assert!(dfg.transitions.is_empty());
+    }
+
+    mod produccion {
+        use super::*;
+        use crate::event_log::produccion::{
+            assert_minute, dhm, ended, group, log, mapping, piece, rejected,
+        };
+
+        fn dfg_of(logs: &[GroupLog]) -> Dfg {
+            build(
+                logs,
+                &mapping(true),
+                &[
+                    RequestedAttribute::ActivityDuration,
+                    RequestedAttribute::TransitionTime,
+                ],
+                None,
+                &|| false,
+            )
+            .unwrap()
+        }
+
+        fn mean(block: &PlaceBlock, id: &str) -> f64 {
+            let Summary::Numerical { mean, .. } = &block.block.summaries[id] else {
+                panic!("expected a numeric summary");
+            };
+            *mean
+        }
+
+        fn duration(dfg: &Dfg, activity: &str, id: &str) -> f64 {
+            mean(&node(dfg, activity).attributes[ACTIVITY_DURATION], id)
+        }
+
+        fn wait(dfg: &Dfg, from: &str, to: &str, id: &str) -> f64 {
+            mean(&transition(dfg, from, to).attributes[TRANSITION_TIME], id)
+        }
+
+        #[test]
+        #[ignore = "needs PRODIFF_PRODUCCION pointing at produccion.csv"]
+        fn an_activity_lasts_its_mean_over_every_event() {
+            let dfg = dfg_of(&[group("piece", piece(&ended(&log(true)), 1))]);
+            assert_minute(
+                "Tornear y fresar",
+                duration(&dfg, "Tornear y fresar", "piece"),
+                dhm(0, 2, 54),
+            );
+            assert_minute(
+                "Rectificar",
+                duration(&dfg, "Rectificar", "piece"),
+                dhm(0, 1, 31),
+            );
+            assert_minute(
+                "Chequear calidad",
+                duration(&dfg, "Chequear calidad", "piece"),
+                dhm(0, 0, 45),
+            );
+            assert_minute("Lapear", duration(&dfg, "Lapear", "piece"), dhm(0, 0, 32));
+        }
+
+        #[test]
+        #[ignore = "needs PRODIFF_PRODUCCION pointing at produccion.csv"]
+        fn loops_count_every_occurrence_and_test_once_per_case() {
+            let finished = ended(&log(true));
+            let dfg = dfg_of(&[
+                group("rejected", rejected(&finished, true)),
+                group("clean", rejected(&finished, false)),
+            ]);
+            let r = "rejected";
+            assert_minute(
+                "rejected Tornear y fresar",
+                duration(&dfg, "Tornear y fresar", r),
+                dhm(0, 2, 30),
+            );
+            assert_minute(
+                "rejected Rectificar",
+                duration(&dfg, "Rectificar", r),
+                dhm(0, 2, 40),
+            );
+            assert_minute(
+                "rejected Marcar por laser to Lapear",
+                wait(&dfg, "Marcar por laser", "Lapear", r),
+                dhm(0, 6, 21),
+            );
+            assert_minute(
+                "rejected Rectificar to Tornear y fresar",
+                wait(&dfg, "Rectificar", "Tornear y fresar", r),
+                dhm(0, 3, 45),
+            );
+            assert_minute(
+                "rejected Lapear to Rectificar",
+                wait(&dfg, "Lapear", "Rectificar", r),
+                dhm(0, 13, 33),
+            );
+
+            let c = "clean";
+            assert_minute(
+                "clean Tornear y fresar",
+                duration(&dfg, "Tornear y fresar", c),
+                dhm(0, 3, 33),
+            );
+            assert_minute(
+                "clean Rectificar",
+                duration(&dfg, "Rectificar", c),
+                dhm(0, 4, 4),
+            );
+            assert_minute(
+                "clean Lapear to Rectificar",
+                wait(&dfg, "Lapear", "Rectificar", c),
+                dhm(0, 18, 4),
+            );
+
+            let rework = &node(&dfg, "Rectificar").attributes[ACTIVITY_DURATION].block;
+            let Summary::Numerical { n, .. } = &rework.summaries[r] else {
+                panic!("expected a numeric summary");
+            };
+            assert_eq!(*n as i64, node(&dfg, "Rectificar").counts[r].events);
+            assert!(rework.test.is_some());
+        }
     }
 }

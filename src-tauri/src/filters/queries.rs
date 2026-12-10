@@ -3,10 +3,11 @@
 
 use super::predicates::resolved_value;
 use super::structs::{ChainStep, DayLoad, DistinctValues, DurationBin};
-use super::{apply, timestamp_millis, Endpoint, ExcludedCases, Filter};
+use super::{apply, Endpoint, ExcludedCases, Filter};
 use crate::column_mapping::{require_role, CaseResolution, ColumnMapping, ColumnRole};
 use crate::event_log::storage::event_log_path;
 use crate::groups::storage::read_group;
+use crate::time::case_bounds_exprs;
 use polars::prelude::*;
 use std::collections::HashSet;
 use std::path::Path;
@@ -85,20 +86,19 @@ pub fn measure(df: &DataFrame, case_col: &str) -> Result<ChainStep, String> {
     })
 }
 
-/// One `(first event, last event)` pair per case, in epoch milliseconds.
+/// One `(first instant, last instant)` pair per case, in epoch milliseconds.
+/// See `time::case_bounds_exprs`.
 pub fn case_spans(
     df: DataFrame,
     case_col: &str,
+    start_col: Option<&str>,
     timestamp_col: &str,
 ) -> Result<Vec<(i64, i64)>, String> {
-    let millis = timestamp_millis(timestamp_col).cast(DataType::Int64);
+    let (begin, end) = case_bounds_exprs(start_col, timestamp_col);
     let per_case = df
         .lazy()
         .group_by([col(case_col)])
-        .agg([
-            millis.clone().min().alias("start_ms"),
-            millis.max().alias("end_ms"),
-        ])
+        .agg([begin.alias("start_ms"), end.alias("end_ms")])
         .collect()
         .map_err(|e| e.to_string())?;
     let column = |name: &str| -> Result<Vec<i64>, String> {
@@ -116,13 +116,14 @@ pub fn case_spans(
         .collect())
 }
 
-/// One duration per case, in milliseconds: its last event minus its first.
+/// One duration per case, in milliseconds. See `time::case_duration_expr`.
 pub fn case_durations(
     df: DataFrame,
     case_col: &str,
+    start_col: Option<&str>,
     timestamp_col: &str,
 ) -> Result<Vec<i64>, String> {
-    Ok(case_spans(df, case_col, timestamp_col)?
+    Ok(case_spans(df, case_col, start_col, timestamp_col)?
         .into_iter()
         .map(|(start, end)| end - start)
         .collect())

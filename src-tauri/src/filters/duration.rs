@@ -1,8 +1,9 @@
-//! The `Duration` filter: a case's lifetime, its last event minus its first,
-//! measured in days.
+//! The `Duration` filter: a case's duration, measured in days. See
+//! `time::case_duration_expr`.
 
 use super::enums::NumericMode;
-use super::predicates::{numeric_predicate, timestamp_millis};
+use super::predicates::numeric_predicate;
+use crate::time::case_duration_expr;
 use polars::prelude::*;
 
 pub fn apply(
@@ -11,12 +12,12 @@ pub fn apply(
     min: Option<f64>,
     max: Option<f64>,
     case_col: &str,
+    start_col: Option<&str>,
     timestamp_col: &str,
 ) -> Result<LazyFrame, String> {
     // The result is already one scalar per case, broadcast to every row of
     // it, so no further per-case lift is needed before filtering.
-    let ts = timestamp_millis(timestamp_col).cast(DataType::Int64);
-    let span_millis = (ts.clone().last() - ts.first())
+    let span_millis = case_duration_expr(start_col, timestamp_col)
         .over([col(case_col)])
         .map_err(|e| e.to_string())?;
     let duration_days = span_millis.cast(DataType::Float64) / lit(86_400_000.0);
@@ -51,7 +52,7 @@ mod tests {
     }
 
     fn run(mode: NumericMode, min: Option<f64>, max: Option<f64>) -> DataFrame {
-        apply(duration_log().lazy(), mode, min, max, "case", "ts")
+        apply(duration_log().lazy(), mode, min, max, "case", None, "ts")
             .unwrap()
             .collect()
             .unwrap()
